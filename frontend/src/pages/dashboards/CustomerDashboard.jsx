@@ -18,6 +18,7 @@ import { CustomerMenuView } from './CustomerMenuView';
 import { CustomerCartCheckoutView } from './CustomerCartCheckoutView';
 import { CustomerOrdersView } from './CustomerOrdersView';
 import { CustomerOrderDetailView } from './CustomerOrderDetailView';
+import { OrderTrackingView } from './OrderTrackingView';
 import styles from './DashboardContent.module.css';
 
 const SECTIONS = {
@@ -47,11 +48,11 @@ const SECTIONS = {
   },
   tracking: {
     title: 'Live Order Tracking',
-    subtitle: 'Real-time rider location and ETA updates via OpenStreetMap.',
-    icon: MapPin,
-    emptyTitle: 'Live tracking is not active yet',
-    emptyDescription:
-      'Rider GPS streaming and WebSocket/SSE live tracking are scheduled for future parts.',
+    subtitle: 'Real-time order status, rider location, and approximate ETA via SSE & OpenStreetMap.',
+  },
+  orderTracking: {
+    title: 'Live Order Tracking',
+    subtitle: 'Real-time order status, rider location, and approximate ETA via SSE & OpenStreetMap.',
   },
   payments: {
     title: 'Payment History',
@@ -89,9 +90,9 @@ export function CustomerDashboard({ section = 'overview' }) {
     >
       {section === 'overview' && (
         <>
-          <Alert tone="info" title="Ordering is now live (Part 4)">
-            Browse open restaurants, add items to your cart, and place idempotent orders.
-            Payments (Part 5) and live rider tracking arrive in upcoming parts.
+          <Alert tone="info" title="Ordering, payments & live tracking active (Parts 4–9)">
+            Browse open restaurants, place idempotent orders, complete sandbox payments,
+            and track live deliveries with SSE updates, OpenStreetMap, and approximate ETA.
           </Alert>
           <div className={styles.introGrid}>
             <Card padding="sm" className={styles.moduleCard}>
@@ -135,8 +136,9 @@ export function CustomerDashboard({ section = 'overview' }) {
       {section === 'cart' && <CustomerCartCheckoutView />}
       {section === 'orders' && <CustomerOrdersView />}
       {section === 'orderDetail' && <CustomerOrderDetailView />}
+      {(section === 'tracking' || section === 'orderTracking') && <OrderTrackingView />}
 
-      {(section === 'tracking' || section === 'payments') && (
+      {section === 'payments' && (
         <EmptyState
           icon={view.icon}
           title={view.emptyTitle}

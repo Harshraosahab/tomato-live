@@ -308,7 +308,10 @@ def test_e2e_a_normal_dispatch_postgres_and_memurai(live_dispatch_env: dict) -> 
 
     with sf() as db:
         outbox = db.scalars(
-            select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_id == ids["order"])
+            select(DispatchOutboxEvent).where(
+                DispatchOutboxEvent.aggregate_id == ids["order"],
+                DispatchOutboxEvent.aggregate_type == "order",
+            )
         ).one()
         assert outbox.status == OutboxEventStatus.PENDING
 
@@ -457,7 +460,12 @@ def test_e2e_e_duplicate_event_delivery_is_idempotent(live_dispatch_env: dict) -
 
     assert client.post(f"/api/orders/{ids['order']}/status", json={"status": "ready_for_pickup"}, headers=_auth(tokens["owner"])).status_code == 200
     with sf() as db:
-        outbox = db.scalars(select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_id == ids["order"])).one()
+        outbox = db.scalars(
+            select(DispatchOutboxEvent).where(
+                DispatchOutboxEvent.aggregate_id == ids["order"],
+                DispatchOutboxEvent.aggregate_type == "order",
+            )
+        ).one()
         stable_event_id = outbox.event_id
 
     # Publish the exact same event_id twice onto live Memurai Stream
@@ -499,7 +507,12 @@ def test_e2e_f_redis_outage_recovery_via_outbox(live_dispatch_env: dict) -> None
     assert failed["published_count"] == 0
 
     with sf() as db:
-        row = db.scalars(select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_id == ids["order"])).one()
+        row = db.scalars(
+            select(DispatchOutboxEvent).where(
+                DispatchOutboxEvent.aggregate_id == ids["order"],
+                DispatchOutboxEvent.aggregate_type == "order",
+            )
+        ).one()
         assert row.status == OutboxEventStatus.PENDING
         assert row.attempts == 1
         assert row.next_retry_at is not None
@@ -518,7 +531,12 @@ def test_e2e_f_redis_outage_recovery_via_outbox(live_dispatch_env: dict) -> None
     assert summary["processed_count"] == 1
 
     with sf() as db:
-        row = db.scalars(select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_id == ids["order"])).one()
+        row = db.scalars(
+            select(DispatchOutboxEvent).where(
+                DispatchOutboxEvent.aggregate_id == ids["order"],
+                DispatchOutboxEvent.aggregate_type == "order",
+            )
+        ).one()
         assert row.status == OutboxEventStatus.PUBLISHED
         offers = db.scalars(select(DispatchOffer).where(DispatchOffer.order_id == ids["order"])).all()
         assert len(offers) == 1

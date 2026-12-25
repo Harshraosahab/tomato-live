@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, RefreshCw } from 'lucide-react';
+import { Clock, MapPin, RefreshCw } from 'lucide-react';
 import { fetchOrders } from '../../services/orderService';
 import {
   formatCurrency,
@@ -122,6 +122,14 @@ export function CustomerOrdersView() {
                         : 'View Details & Timeline'}
                     </Button>
                   </Link>
+                  {order.status !== 'cancelled' && (
+                    <Link to={`/dashboard/customer/orders/${order.id}/track`}>
+                      <Button variant="ghost" size="sm">
+                        <MapPin size={14} aria-hidden="true" />
+                        Track Live
+                      </Button>
+                    </Link>
+                  )}
                 </div>
               </Card>
             ))}

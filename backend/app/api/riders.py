@@ -172,6 +172,8 @@ def accept_offer(
     rider_id: uuid.UUID,
     offer_id: uuid.UUID,
     db: DbSessionDep,
+    redis: RedisDep,
+    settings: SettingsDep,
     actor: Annotated[User, Depends(require_roles(UserRole.RIDER, UserRole.ADMIN))],
 ) -> OfferActionResponse:
     """Accept a pending dispatch offer owned by the authorized rider."""
@@ -180,7 +182,13 @@ def accept_offer(
         rider_id_param=rider_id,
         actor=actor,
     )
-    return accept_rider_offer(db, rider_profile=profile, offer_id=offer_id)
+    return accept_rider_offer(
+        db,
+        rider_profile=profile,
+        offer_id=offer_id,
+        redis=redis,
+        settings=settings,
+    )
 
 
 @router.post(

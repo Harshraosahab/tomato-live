@@ -83,6 +83,24 @@ def order_env(tmp_path: Path) -> Generator[dict, None, None]:
         def xadd(self, *args, **kwargs) -> str:
             return "1-0"
 
+        def set(self, *args, **kwargs) -> bool:
+            return True
+
+        def get(self, *args, **kwargs) -> None:
+            return None
+
+        def expire(self, *args, **kwargs) -> bool:
+            return True
+
+        def publish(self, *args, **kwargs) -> int:
+            return 0
+
+        def xrange(self, *args, **kwargs) -> list:
+            return []
+
+        def xrevrange(self, *args, **kwargs) -> list:
+            return []
+
     app.dependency_overrides[get_redis] = lambda: _NoOpStreamRedis()
 
     # Seed test actors and catalog data

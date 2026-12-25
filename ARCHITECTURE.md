@@ -424,3 +424,44 @@ Every critical transaction acquires `SELECT ... FOR UPDATE` row locks (with `pop
 - On accept: `new_count = current_active_order_count + 1`; rider becomes `BUSY` when `new_count >= max_order_capacity`, otherwise stays `AVAILABLE` (supports `capacity >= 2`).
 - On deliver: `new_count = max(0, current_active_order_count - 1)`; rider returns to `AVAILABLE` when `BUSY` and `new_count < max_order_capacity`.
 - `detect_and_mark_stale_riders()` only marks `AVAILABLE` riders `OFFLINE` when `current_active_order_count == 0`.
+
+---
+
+## Real-Time Order Tracking & Approximate ETA (Part 9)
+
+### SSE & Hybrid Redis Architecture
+```mermaid
+flowchart LR
+    Commit["PostgreSQL Commit\n(Order / Offer / RiderLocation)"] -->|"post-commit only\n(no DB locks held)"| Pub["publish_tracking_event()"]
+    Pub --> Dedup["SET order:tracking:pub_dedup:<event_id> NX EX 300"]
+    Pub --> Stream["Redis Stream\norder:tracking:stream:<order_id>\n(XADD MAXLEN ~ + EXPIRE)"]
+    Pub --> PubSub["Redis Pub/Sub\norder:tracking:channel:<order_id>\n(PUBLISH)"]
+    Stream -->|"Last-Event-ID replay\n(XRANGE exclusive)"| SSE["GET /api/orders/{order_id}/track\n(FastAPI StreamingResponse)"]
+    PubSub -->|"low-latency push"| SSE
+    SSE -->|"fetch + ReadableStream\n(Authorization: Bearer)"| UI["OrderTrackingView.jsx\n(Leaflet + OpenStreetMap)"]
+```
+
+- **Authoritative State & Outage Durability:** PostgreSQL remains the single source of truth; Redis failures never roll back or fail committed order/location writes.
+  - **Critical lifecycle events (`order_status_updated`, `order_delivered`, `order_cancelled`):** Enqueued into the existing `dispatch_outbox_events` table with `aggregate_type="order_tracking"` and stable `event_id`s **inside the same PostgreSQL transaction** as `transition_order_status()` and `accept_rider_offer()` (zero schema change, zero process-crash loss window). After commit (outside DB locks), `publish_committed_tracking_event()` attempts immediate low-latency delivery via `publish_tracking_event_with_status()` and marks the row `PUBLISHED` on `"published"` or `"duplicate"`. If Redis `XADD` fails (dedup claim released) or the process crashes after commit, the `PENDING` row remains in PostgreSQL and `publish_pending_outbox_events()` in `dispatch_worker.py` retries it with bounded exponential backoff once Redis recovers. Part 7 dispatch assertions scope queries to `aggregate_type="order"`.
+  - **High-frequency telemetry (`rider_location_updated`, `eta_updated`):** Intentionally kept best-effort (latest GPS is already persisted in `rider_locations` and Redis GEO).
+- **Session Safety:** `GET /api/orders/{order_id}/track` authenticates, authorizes (`ADMIN` any; `CUSTOMER` own else `404`; `RESTAURANT` own else `404`; `RIDER` assigned else `403`), builds the initial snapshot, and calls `db.close()` **before** returning the `StreamingResponse`.
+- **Event Envelope:** Stable `event_id`, `event_type` (`tracking_snapshot`, `order_status_updated`, `rider_location_updated`, `eta_updated`, `order_delivered`, `order_cancelled`), `order_id`, UTC `timestamp`, and non-PII `payload`.
+- **Example SSE Frame:**
+```text
+id: 1735152000123-0
+event: rider_location_updated
+data: {"id":"1735152000123-0","event_id":"uuid","event_type":"rider_location_updated","order_id":"uuid","timestamp":"2026-12-25T18:40:00+00:00","payload":{"rider_id":"uuid","lat":12.968,"lng":77.598,"location_fresh":true}}
+```
+- **Subscribe-Before-Replay & Reconnect:** Clients send the last received Redis Stream ID in `Last-Event-ID`. `stream_order_tracking_events()` subscribes to Redis Pub/Sub **before** reading replay/emitting the snapshot (closing the subscribe-after-replay race), catches up any events written between snapshot build and subscribe, deduplicates overlap by stable `event_id` using a bounded FIFO `OrderedDict` (max 500 IDs, no bulk `.clear()`), and falls back to `tracking_snapshot` if `Last-Event-ID` was trimmed (`MAXLEN ~ 200`), expired (`TTL 86400s`), or malformed. On mid-stream Redis Pub/Sub drop, it emits `retry: 3000`, re-subscribes, replays missed events from `last_stream_id`, and always unsubscribes/closes Pub/Sub in `finally:`.
+- **Duplicate Location Suppression:** `should_publish_rider_location()` rounds coordinates to 5 decimals (~1.1 m) and skips redundant broadcasts via `order:tracking:last_loc:<rider_id>`.
+
+### ETA Calculation (`app/services/eta_service.py`)
+- Computes great-circle Haversine distance (`EARTH_RADIUS_KM = 6371.0`) divided by `ETA_AVERAGE_SPEED_KMH` (default `25.0` km/h), rounded up (`max(1, ceil(minutes))`).
+- Targets restaurant coordinates while `assigned` and customer delivery coordinates while `picked_up` or `in_transit`.
+- Returns `null` when coordinates are missing, stale (`location_fresh != True`), or the order is not in an active rider leg. Always marked `is_approximate: true`, `method: "haversine_straight_line_estimate"` (does **not** claim road routing or live traffic).
+
+### Security & Frontend Notes
+- JWTs are sent strictly via the `Authorization: Bearer <token>` header using a `fetch()` + `ReadableStream` SSE client (`frontend/src/services/trackingService.js`), never in URL query parameters.
+- Leaflet uses `L.divIcon` markers (no Vite PNG asset path issues) and renders only real coordinates from the backend. No fabricated movement or mock rider coordinates.
+- Zero Alembic migrations required for Part 9.
+- Swagger UI (`/docs`) documents the snapshot and SSE endpoints, though interactive SSE streaming is best verified via `curl.exe -N` or the React Live Tracking UI.

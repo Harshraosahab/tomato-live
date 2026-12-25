@@ -370,6 +370,38 @@ cd backend
 .\venv\Scripts\python.exe -m pytest tests/test_dispatch_concurrency.py -v
 ```
 
+Implemented in Part 9:
+- **Real-Time Order Tracking via Server-Sent Events (SSE):**
+  - `GET /api/orders/{order_id}/tracking` — Authoritative JSON tracking snapshot (status, `external_status`, restaurant & delivery coordinates, non-PII assigned rider summary, latest rider GPS freshness, approximate Haversine ETA, status history).
+  - `GET /api/orders/{order_id}/track` — Authenticated `text/event-stream` SSE endpoint (standard `Authorization: Bearer <jwt>` header; never pass JWTs in URL query params). Sends initial `tracking_snapshot`, replays missed events strictly after `Last-Event-ID` from Redis Streams, streams live updates via Redis Pub/Sub, emits periodic `: heartbeat` comments, and releases the SQLAlchemy session **before** streaming starts.
+- **Event Types:** `tracking_snapshot`, `order_status_updated`, `rider_location_updated`, `eta_updated`, `order_delivered`, `order_cancelled`. Zero customer or rider PII (email, phone, full name, password hash) is included.
+- **Approximate ETA Service (`app/services/eta_service.py`):** Explainable Haversine straight-line estimate using `ETA_AVERAGE_SPEED_KMH` (default `25.0` km/h). Targets restaurant coordinates while `assigned` and customer coordinates while `picked_up`/`in_transit`. Clearly flagged `is_approximate: true` (no road routing or live traffic claims). Returns `null` when GPS is missing, stale (>60s), or order is not in an active rider leg.
+- **Frontend Live Tracking UI (`OrderTrackingView.jsx` + `trackingService.js`):** Authenticated `fetch()` + `ReadableStream` SSE client with `Last-Event-ID` auto-reconnect and bounded backoff, Leaflet + OpenStreetMap map with `L.divIcon` markers (no fake coordinates or fabricated movement), live status/ETA cards, connection state indicator, terminal order banners, order selector on `/dashboard/customer/tracking`, and direct tracking route `/dashboard/customer/orders/:orderId/track`.
+
+### Part 9 Environment Variables (defaults in `settings.py`, placeholders in `backend/.env.example`)
+- `ETA_AVERAGE_SPEED_KMH=25.0`
+- `TRACKING_SSE_HEARTBEAT_SECONDS=15.0`
+- `TRACKING_EVENT_HISTORY_MAXLEN=200`
+- `TRACKING_EVENT_HISTORY_TTL_SECONDS=86400`
+- `TRACKING_CHANNEL_PREFIX=order:tracking:`
+
+### Manual Part 9 Verification Steps (Windows PowerShell)
+```powershell
+# 1. Start PostgreSQL, Memurai/Redis, backend, frontend, and dispatch worker.
+# 2. Obtain a customer/restaurant/assigned-rider JWT from POST /api/auth/login.
+# 3. Inspect snapshot JSON:
+curl.exe -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:8000/api/orders/<ORDER_ID>/tracking
+
+# 4. Stream live SSE updates (use -N to disable buffering):
+curl.exe -N -H "Authorization: Bearer <TOKEN>" http://127.0.0.1:8000/api/orders/<ORDER_ID>/track
+
+# 5. Test replay after reconnect:
+curl.exe -N -H "Authorization: Bearer <TOKEN>" -H "Last-Event-ID: <STREAM_ID>" http://127.0.0.1:8000/api/orders/<ORDER_ID>/track
+
+# 6. Run Part 9 tests (includes live PostgreSQL + Memurai Pub/Sub & Stream replay):
+cd backend
+.\venv\Scripts\python.exe -m pytest tests/test_tracking.py -v
+```
+
 Not yet implemented (planned for future parts):
-- WebSocket/SSE live tracking, Leaflet map, and ETA calculation (Part 9+).
-- AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics.
+- AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics (Part 10+).

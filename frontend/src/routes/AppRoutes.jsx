@@ -71,6 +71,14 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/dashboard/customer/orders/:orderId/track"
+        element={
+          <ProtectedRoute allowedRoles={['customer']}>
+            <CustomerDashboard section="orderTracking" />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/dashboard/customer/tracking"
         element={
           <ProtectedRoute allowedRoles={['customer']}>

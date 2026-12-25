@@ -32,9 +32,18 @@ from app.schemas.dispatch import (
     RiderOfferItem,
     RiderOffersListResponse,
 )
-from app.services.dispatch_outbox_service import enqueue_outbox_event
+from app.services.dispatch_outbox_service import (
+    TRACKING_OUTBOX_AGGREGATE_TYPE,
+    enqueue_outbox_event,
+    publish_committed_tracking_event,
+)
+from app.services.eta_service import calculate_order_eta
 from app.services.order_state_machine import to_external_status
-from app.services.rider_location_service import find_nearby_riders
+from app.services.rider_location_service import (
+    find_nearby_riders,
+    get_rider_latest_location,
+)
+from app.services.tracking_event_service import publish_tracking_event
 
 logger = get_logger(__name__)
 
@@ -680,6 +689,8 @@ def accept_rider_offer(
     rider_profile: RiderProfile,
     offer_id: uuid.UUID,
     now: datetime | None = None,
+    redis: Redis | None = None,
+    settings: Settings | None = None,
 ) -> OfferActionResponse:
     """Concurrency-safe offer acceptance using canonical PostgreSQL row locks.
 
@@ -698,7 +709,7 @@ def accept_rider_offer(
         raise NotFoundError("Dispatch offer not found.")
     order_id: uuid.UUID = preview.order_id
 
-    def _accept_tx() -> tuple[str, Any]:
+    def _accept_tx() -> tuple[str, Any, tuple[str, dict[str, Any]] | None]:
         order = _lock_order(db, order_id)
         offer = _lock_offer(db, offer_id)
         if offer is None or offer.rider_id != rider_profile_id:
@@ -707,7 +718,7 @@ def accept_rider_offer(
 
         if offer.offer_status != DispatchOfferStatus.PENDING:
             db.commit()
-            return "conflict", f"Offer cannot be accepted in status '{offer.offer_status.value}'."
+            return "conflict", f"Offer cannot be accepted in status '{offer.offer_status.value}'.", None
 
         if _as_utc(offer.expires_at) <= now_dt:
             offer.offer_status = DispatchOfferStatus.EXPIRED
@@ -720,31 +731,31 @@ def accept_rider_offer(
                     now=now_dt,
                 )
             db.commit()
-            return "conflict", "Offer has expired and cannot be accepted."
+            return "conflict", "Offer has expired and cannot be accepted.", None
 
         if order is None:
             db.commit()
-            return "conflict", "Associated order is no longer available."
+            return "conflict", "Associated order is no longer available.", None
 
         eligible, reason = _is_order_dispatch_eligible(db, order)
         if not eligible:
             offer.offer_status = DispatchOfferStatus.CANCELLED
             db.commit()
-            return "conflict", f"Order is no longer eligible for dispatch ({reason})."
+            return "conflict", f"Order is no longer eligible for dispatch ({reason}).", None
 
         locked_rider = _lock_rider(db, rider_profile_id)
         if locked_rider is None or locked_rider.user is None:
             db.rollback()
-            return "conflict", "Rider profile is unavailable."
+            return "conflict", "Rider profile is unavailable.", None
         if locked_rider.user.account_status != AccountStatus.ACTIVE:
             db.rollback()
-            return "conflict", "Rider account must be ACTIVE to accept an offer."
+            return "conflict", "Rider account must be ACTIVE to accept an offer.", None
         if locked_rider.availability_status != RiderAvailability.AVAILABLE:
             db.rollback()
-            return "conflict", "You must be AVAILABLE to accept a delivery offer."
+            return "conflict", "You must be AVAILABLE to accept a delivery offer.", None
         if locked_rider.current_active_order_count >= locked_rider.max_order_capacity:
             db.rollback()
-            return "conflict", "You are already at maximum active order capacity."
+            return "conflict", "You are already at maximum active order capacity.", None
 
         new_active_count = int(locked_rider.current_active_order_count) + 1
         new_availability = (
@@ -766,7 +777,7 @@ def accept_rider_offer(
         )
         if offer_res.rowcount != 1:
             db.rollback()
-            return "conflict", "Offer could not be accepted because it changed or expired."
+            return "conflict", "Offer could not be accepted because it changed or expired.", None
 
         order_res = db.execute(
             update(Order)
@@ -784,7 +795,7 @@ def accept_rider_offer(
         )
         if order_res.rowcount != 1:
             db.rollback()
-            return "conflict", "Order is no longer available for assignment."
+            return "conflict", "Order is no longer available for assignment.", None
 
         rider_res = db.execute(
             update(RiderProfile)
@@ -802,7 +813,7 @@ def accept_rider_offer(
         )
         if rider_res.rowcount != 1:
             db.rollback()
-            return "conflict", "Rider capacity changed; offer could not be accepted."
+            return "conflict", "Rider capacity changed; offer could not be accepted.", None
 
         db.add(
             OrderStatusHistory(
@@ -813,11 +824,27 @@ def accept_rider_offer(
                 created_at=now_dt,
             )
         )
+        tracking_payload = {
+            "order_id": str(order.id),
+            "previous_status": OrderStatus.READY_FOR_PICKUP.value,
+            "order_status": OrderStatus.ASSIGNED.value,
+            "external_status": to_external_status(OrderStatus.ASSIGNED).value,
+            "assigned_rider_id": str(locked_rider.id),
+            "updated_at": now_dt.isoformat(),
+        }
+        tracking_outbox_row = enqueue_outbox_event(
+            db,
+            event_type="order_status_updated",
+            aggregate_type=TRACKING_OUTBOX_AGGREGATE_TYPE,
+            aggregate_id=order.id,
+            payload=tracking_payload,
+            now=now_dt,
+        )
         try:
             db.commit()
         except IntegrityError:
             db.rollback()
-            return "conflict", "Order already has an accepted offer."
+            return "conflict", "Order already has an accepted offer.", None
 
         return "accepted", OfferActionResponse(
             offer_id=offer.id,
@@ -829,9 +856,9 @@ def accept_rider_offer(
             accepted_at=now_dt,
             dispatch_reenqueued=False,
             message="Offer accepted and order assigned to you.",
-        )
+        ), (tracking_outbox_row.event_id, tracking_payload)
 
-    outcome, payload = run_with_tx_retry(db, _accept_tx, operation_name="accept_rider_offer")
+    outcome, payload, tracking_event = run_with_tx_retry(db, _accept_tx, operation_name="accept_rider_offer")
     if outcome == "conflict":
         raise ConflictError(payload)
 
@@ -843,6 +870,46 @@ def accept_rider_offer(
             "rider_id": str(payload.rider_id),
         },
     )
+
+    # Part 9: Immediate low-latency publish for ALREADY-COMMITTED tracking outbox row.
+    # If Redis is down or the process crashes here, dispatch_worker.py retries it safely.
+    if redis is not None and settings is not None and tracking_event is not None:
+        ev_id, ev_payload = tracking_event
+        publish_committed_tracking_event(
+            db,
+            redis,
+            order_id=payload.order_id,
+            event_id=ev_id,
+            event_type="order_status_updated",
+            payload=ev_payload,
+            settings=settings,
+            now=now_dt,
+        )
+        try:
+            order_with_rest = db.scalar(
+                select(Order)
+                .where(Order.id == payload.order_id)
+                .options(selectinload(Order.restaurant))
+            )
+            rider_loc = get_rider_latest_location(
+                redis, payload.rider_id, settings=settings, now=now_dt
+            )
+            if order_with_rest is not None:
+                eta = calculate_order_eta(
+                    order_with_rest, rider_loc, settings=settings, now=now_dt
+                )
+                if eta is not None:
+                    publish_tracking_event(
+                        redis,
+                        order_id=payload.order_id,
+                        event_type="eta_updated",
+                        payload={"order_id": str(payload.order_id), "eta": eta},
+                        settings=settings,
+                        now=now_dt,
+                    )
+        except Exception:
+            pass
+
     return payload
 
 

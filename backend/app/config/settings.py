@@ -153,6 +153,35 @@ class Settings(BaseSettings):
         le=604800,
         alias="DISPATCH_EVENT_DEDUP_TTL_SECONDS",
     )
+    # Part 9: Real-Time Order Tracking (SSE) & ETA
+    eta_average_speed_kmh: float = Field(
+        default=25.0,
+        gt=1.0,
+        le=120.0,
+        alias="ETA_AVERAGE_SPEED_KMH",
+    )
+    tracking_sse_heartbeat_seconds: float = Field(
+        default=15.0,
+        gt=0.5,
+        le=120.0,
+        alias="TRACKING_SSE_HEARTBEAT_SECONDS",
+    )
+    tracking_event_history_maxlen: int = Field(
+        default=200,
+        ge=20,
+        le=1000,
+        alias="TRACKING_EVENT_HISTORY_MAXLEN",
+    )
+    tracking_event_history_ttl_seconds: int = Field(
+        default=86400,
+        ge=300,
+        le=604800,
+        alias="TRACKING_EVENT_HISTORY_TTL_SECONDS",
+    )
+    tracking_channel_prefix: str = Field(
+        default="order:tracking:",
+        alias="TRACKING_CHANNEL_PREFIX",
+    )
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 

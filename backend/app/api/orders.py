@@ -3,10 +3,11 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 
 from app.api.auth_dependencies import CurrentUserDep, require_customer, require_roles
-from app.api.dependencies import DbSessionDep
+from app.api.dependencies import DbSessionDep, RedisDep, SettingsDep
 from app.core.exceptions import BadRequestError
 from app.models.enums import UserRole
 from app.models.user import User
@@ -17,12 +18,18 @@ from app.schemas.order import (
     OrderStatusUpdateRequest,
     PaginatedOrdersResponse,
 )
+from app.schemas.tracking import TrackingSnapshotResponse
 from app.services.order_service import (
     create_order_idempotent,
     get_order_detail_for_user,
     list_orders_for_user,
     transition_order_status,
 )
+from app.services.tracking_event_service import (
+    authorize_order_tracking,
+    build_tracking_snapshot,
+)
+from app.websocket.sse import stream_order_tracking_events
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
 
@@ -169,6 +176,8 @@ def update_order_status(
     order_id: uuid.UUID,
     payload: OrderStatusUpdateRequest,
     db: DbSessionDep,
+    redis: RedisDep,
+    settings: SettingsDep,
     actor: Annotated[
         User,
         Depends(require_roles(UserRole.RESTAURANT, UserRole.RIDER, UserRole.ADMIN)),
@@ -180,4 +189,94 @@ def update_order_status(
         order_id=order_id,
         target_status=payload.status,
         actor=actor,
+        redis=redis,
+        settings=settings,
+    )
+
+
+@router.get(
+    "/{order_id}/tracking",
+    response_model=TrackingSnapshotResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get authoritative tracking snapshot and approximate ETA",
+    description=(
+        "Returns the current order status (`order_status` and `external_status`), "
+        "restaurant and delivery destination coordinates, non-PII assigned rider summary, "
+        "fresh/stale latest rider GPS coordinates, approximate Haversine ETA, and status history."
+    ),
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
+        status.HTTP_403_FORBIDDEN: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+    },
+)
+def get_order_tracking_snapshot(
+    order_id: uuid.UUID,
+    db: DbSessionDep,
+    redis: RedisDep,
+    settings: SettingsDep,
+    current_user: CurrentUserDep,
+) -> TrackingSnapshotResponse:
+    """Return authoritative tracking snapshot for an authorized actor."""
+    authorize_order_tracking(db, order_id=order_id, actor=current_user)
+    return build_tracking_snapshot(db, redis, order_id=order_id, settings=settings)
+
+
+@router.get(
+    "/{order_id}/track",
+    summary="Stream real-time order tracking updates via Server-Sent Events (SSE)",
+    description=(
+        "Opens a `text/event-stream` SSE connection authenticated via the standard "
+        "`Authorization: Bearer <jwt>` header (never pass JWTs in URL query params).\n\n"
+        "- Sends an initial `tracking_snapshot` (or replays missed events strictly after "
+        "`Last-Event-ID` from Redis Streams).\n"
+        "- Streams subsequent `order_status_updated`, `rider_location_updated`, "
+        "`eta_updated`, `order_delivered`, and `order_cancelled` events via Redis Pub/Sub.\n"
+        "- Sends periodic `: heartbeat` comments while idle and releases the DB session "
+        "before streaming begins.\n"
+        "- Note: Swagger UI cannot interactively hold open authenticated `text/event-stream` "
+        "sessions well; test using `curl -N -H \"Authorization: Bearer <token>\" "
+        "http://127.0.0.1:8000/api/orders/<order_id>/track` or the React Live Tracking UI."
+    ),
+    responses={
+        status.HTTP_200_OK: {
+            "content": {"text/event-stream": {}},
+            "description": "Server-Sent Events tracking stream.",
+        },
+        status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
+        status.HTTP_403_FORBIDDEN: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+    },
+)
+async def track_order_sse(
+    order_id: uuid.UUID,
+    request: Request,
+    db: DbSessionDep,
+    redis: RedisDep,
+    settings: SettingsDep,
+    current_user: CurrentUserDep,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+) -> StreamingResponse:
+    """Authenticate, authorize, release DB session, and stream SSE tracking events."""
+    authorize_order_tracking(db, order_id=order_id, actor=current_user)
+    snapshot = build_tracking_snapshot(db, redis, order_id=order_id, settings=settings)
+    # Release the SQLAlchemy session BEFORE entering the long-lived SSE stream.
+    db.close()
+
+    generator = stream_order_tracking_events(
+        request=request,
+        redis=redis,
+        order_id=order_id,
+        initial_snapshot=snapshot,
+        settings=settings,
+        last_event_id=last_event_id,
+    )
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

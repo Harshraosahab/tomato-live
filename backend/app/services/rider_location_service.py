@@ -312,6 +312,81 @@ def record_rider_location(
             status_code=503,
         ) from exc
 
+    # Part 9: Best-effort post-commit tracking events for THIS rider's active orders only.
+    # Suppresses redundant broadcasts when GPS coordinates are unchanged.
+    try:
+        from sqlalchemy.orm import selectinload
+
+        from app.models.enums import OrderStatus
+        from app.models.order import Order
+        from app.services.eta_service import calculate_order_eta
+        from app.services.tracking_event_service import (
+            publish_tracking_event,
+            should_publish_rider_location,
+        )
+
+        if should_publish_rider_location(
+            redis,
+            rider_id=rider_profile.id,
+            lat=payload.lat,
+            lng=payload.lng,
+            settings=settings,
+        ):
+            active_orders = db.scalars(
+                select(Order)
+                .where(
+                    Order.assigned_rider_id == rider_profile.id,
+                    Order.order_status.in_(
+                        (
+                            OrderStatus.ASSIGNED,
+                            OrderStatus.PICKED_UP,
+                            OrderStatus.IN_TRANSIT,
+                        )
+                    ),
+                )
+                .options(selectinload(Order.restaurant))
+            ).all()
+
+            location_payload = {
+                "rider_id": rider_id_str,
+                "lat": payload.lat,
+                "lng": payload.lng,
+                "accuracy": payload.accuracy,
+                "heading": payload.heading,
+                "speed": payload.speed,
+                "recorded_at": recorded_at.isoformat(),
+                "last_seen_at": recorded_at.isoformat(),
+                "location_fresh": True,
+                "is_stale": False,
+                "presence_status": "online",
+            }
+            for order in active_orders:
+                publish_tracking_event(
+                    redis,
+                    order_id=order.id,
+                    event_type="rider_location_updated",
+                    payload=location_payload,
+                    settings=settings,
+                    now=recorded_at,
+                )
+                eta = calculate_order_eta(
+                    order, location_payload, settings=settings, now=recorded_at
+                )
+                if eta is not None:
+                    publish_tracking_event(
+                        redis,
+                        order_id=order.id,
+                        event_type="eta_updated",
+                        payload={"order_id": str(order.id), "eta": eta},
+                        settings=settings,
+                        now=recorded_at,
+                    )
+    except Exception as exc:
+        logger.warning(
+            "Unable to publish rider tracking update after location commit",
+            extra={"rider_id": rider_id_str, "error_type": type(exc).__name__},
+        )
+
     # Presence is derived strictly from the fresh GPS timestamp (ONLINE),
     # completely independent of explicit delivery availability (AVAILABLE / BUSY / OFFLINE).
     return RiderLocationUpdateResponse(

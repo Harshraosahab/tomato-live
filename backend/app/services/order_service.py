@@ -45,7 +45,12 @@ from app.schemas.order import (
     OrderStatusHistoryResponse,
     PaginatedOrdersResponse,
 )
-from app.services.dispatch_outbox_service import enqueue_outbox_event
+from app.services.dispatch_outbox_service import (
+    TRACKING_OUTBOX_AGGREGATE_TYPE,
+    enqueue_outbox_event,
+    publish_committed_tracking_event,
+)
+from app.services.eta_service import calculate_order_eta
 from app.services.order_state_machine import (
     RIDER_FULFILLMENT_STATUSES,
     can_rider_transition,
@@ -54,6 +59,8 @@ from app.services.order_state_machine import (
     to_external_status,
 )
 from app.services.payment_service import compute_effective_payment_status
+from app.services.rider_location_service import get_rider_latest_location
+from app.services.tracking_event_service import publish_tracking_event
 
 logger = get_logger(__name__)
 
@@ -412,7 +419,7 @@ def transition_order_status(
     if actor.role == UserRole.RIDER and target_status not in RIDER_FULFILLMENT_STATUSES:
         raise ForbiddenError("Riders may only perform pickup and delivery transitions.")
 
-    def _transition_tx() -> tuple[OrderStatus, str | None]:
+    def _transition_tx() -> tuple[OrderStatus, str | None, list[tuple[str, str, dict[str, object]]]]:
         stmt = (
             select(Order)
             .where(Order.id == order_id)
@@ -563,10 +570,52 @@ def transition_order_status(
             )
             outbox_event_id = outbox_row.event_id
 
-        db.commit()
-        return current_status, outbox_event_id
+        # Part 9: Atomically persist critical tracking lifecycle events in the SAME
+        # PostgreSQL transaction so a crash after commit cannot lose them.
+        tracking_payload: dict[str, object] = {
+            "order_id": str(order.id),
+            "previous_status": current_status.value,
+            "order_status": target_status.value,
+            "external_status": to_external_status(target_status).value,
+            "assigned_rider_id": str(order.assigned_rider_id) if order.assigned_rider_id else None,
+            "updated_at": now.isoformat(),
+        }
+        tracking_events: list[tuple[str, str, dict[str, object]]] = []
+        status_outbox = enqueue_outbox_event(
+            db,
+            event_type="order_status_updated",
+            aggregate_type=TRACKING_OUTBOX_AGGREGATE_TYPE,
+            aggregate_id=order.id,
+            payload=tracking_payload,
+            now=now,
+        )
+        tracking_events.append((status_outbox.event_id, "order_status_updated", tracking_payload))
 
-    current_status, outbox_event_id = run_with_tx_retry(
+        if target_status == OrderStatus.DELIVERED:
+            deliv_outbox = enqueue_outbox_event(
+                db,
+                event_type="order_delivered",
+                aggregate_type=TRACKING_OUTBOX_AGGREGATE_TYPE,
+                aggregate_id=order.id,
+                payload=tracking_payload,
+                now=now,
+            )
+            tracking_events.append((deliv_outbox.event_id, "order_delivered", tracking_payload))
+        elif target_status == OrderStatus.CANCELLED:
+            canc_outbox = enqueue_outbox_event(
+                db,
+                event_type="order_cancelled",
+                aggregate_type=TRACKING_OUTBOX_AGGREGATE_TYPE,
+                aggregate_id=order.id,
+                payload=tracking_payload,
+                now=now,
+            )
+            tracking_events.append((canc_outbox.event_id, "order_cancelled", tracking_payload))
+
+        db.commit()
+        return current_status, outbox_event_id, tracking_events
+
+    current_status, outbox_event_id, tracking_events = run_with_tx_retry(
         db, _transition_tx, operation_name="transition_order_status"
     )
 
@@ -586,4 +635,42 @@ def transition_order_status(
     db.expire_all()
     refreshed = _load_order_with_relations(db, order_id)
     assert refreshed is not None
-    return _serialize_order(refreshed, include_history=True)
+
+    response = _serialize_order(refreshed, include_history=True)
+
+    # Part 9: Immediate low-latency publish for ALREADY-COMMITTED tracking outbox rows
+    # (strictly outside DB locks). If Redis is unavailable or process crashes here,
+    # dispatch_worker.py retries these PENDING rows with bounded backoff.
+    if redis is not None and settings is not None:
+        for ev_id, ev_type, ev_payload in tracking_events:
+            publish_committed_tracking_event(
+                db,
+                redis,
+                order_id=response.id,
+                event_id=ev_id,
+                event_type=ev_type,
+                payload=ev_payload,
+                settings=settings,
+            )
+        if response.assigned_rider_id is not None and target_status in (
+            OrderStatus.ASSIGNED,
+            OrderStatus.PICKED_UP,
+            OrderStatus.IN_TRANSIT,
+        ):
+            try:
+                rider_loc = get_rider_latest_location(
+                    redis, response.assigned_rider_id, settings=settings
+                )
+            except Exception:
+                rider_loc = None
+            eta = calculate_order_eta(refreshed, rider_loc, settings=settings)
+            if eta is not None:
+                publish_tracking_event(
+                    redis,
+                    order_id=response.id,
+                    event_type="eta_updated",
+                    payload={"order_id": str(response.id), "eta": eta},
+                    settings=settings,
+                )
+
+    return response

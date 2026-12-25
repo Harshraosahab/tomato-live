@@ -93,10 +93,53 @@ class InMemoryRedisStreamsGeoFake:
     def get(self, key: str) -> str | None:
         return self.kv.get(str(key))
 
-    def set(self, key: str, value: str, ex: int | None = None) -> bool:
+    def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> bool:
         del ex
-        self.kv[str(key)] = str(value)
+        k = str(key)
+        if nx and k in self.kv:
+            return False
+        self.kv[k] = str(value)
         return True
+
+    def expire(self, key: str, seconds: int) -> bool:
+        del key, seconds
+        return True
+
+    def publish(self, channel: str, message: str) -> int:
+        del channel, message
+        return 0
+
+    def xrange(self, name: str, min: str = "-", max: str = "+", count: int | None = None):
+        entries = self.streams.get(name, [])
+        exclusive = min.startswith("(")
+        min_id = min[1:] if exclusive else min
+
+        def _parse_id(sid: str) -> tuple[int, int]:
+            parts = sid.split("-", 1)
+            return int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
+
+        out = []
+        for sid, fields in entries:
+            if min_id != "-":
+                sid_t = _parse_id(sid)
+                min_t = _parse_id(min_id)
+                if exclusive and sid_t <= min_t:
+                    continue
+                if not exclusive and sid_t < min_t:
+                    continue
+            if max != "+" and _parse_id(sid) > _parse_id(max):
+                continue
+            out.append((sid, dict(fields)))
+            if count is not None and len(out) >= count:
+                break
+        return out
+
+    def xrevrange(self, name: str, max: str = "+", min: str = "-", count: int | None = None):
+        del max, min
+        entries = list(reversed(self.streams.get(name, [])))
+        if count is not None:
+            entries = entries[:count]
+        return [(sid, dict(fields)) for sid, fields in entries]
 
     # GEO / Hash helpers (for Part 6 find_nearby_riders)
     def geoadd(self, key: str, values: tuple[float, float, str]) -> int:
@@ -175,7 +218,14 @@ class InMemoryRedisStreamsGeoFake:
         }
         return True
 
-    def xadd(self, name: str, fields: dict[str, str]) -> str:
+    def xadd(
+        self,
+        name: str,
+        fields: dict[str, str],
+        maxlen: int | None = None,
+        approximate: bool = True,
+    ) -> str:
+        del maxlen, approximate
         seq = self._seq.get(name, 0) + 1
         self._seq[name] = seq
         msg_id = f"1700000000000-{seq}"
@@ -487,7 +537,9 @@ def test_ready_order_enqueues_dispatch_job_without_sync_offer(dispatch_env: dict
     # Outbox event committed atomically in DB; Redis stream not written synchronously inside HTTP request
     assert redis.streams.get("dispatch:jobs", []) == []
     with sf() as db:
-        outbox_rows = db.scalars(select(DispatchOutboxEvent)).all()
+        outbox_rows = db.scalars(
+            select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_type == "order")
+        ).all()
         assert len(outbox_rows) == 1
         assert outbox_rows[0].event_type == "order_ready"
         assert outbox_rows[0].aggregate_id == ids["order"]
@@ -542,7 +594,12 @@ def test_non_ready_statuses_do_not_enqueue_dispatch(dispatch_env: dict) -> None:
 
     assert redis.streams.get("dispatch:jobs", []) == []
     with sf() as db:
-        assert db.scalars(select(DispatchOutboxEvent)).all() == []
+        assert (
+            db.scalars(
+                select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_type == "order")
+            ).all()
+            == []
+        )
 
 
 def test_outbox_recovers_after_redis_outage_without_second_status_transition(dispatch_env: dict) -> None:
@@ -573,7 +630,9 @@ def test_outbox_recovers_after_redis_outage_without_second_status_transition(dis
     assert fail_res["failed_count"] == 1
 
     with sf() as db:
-        row = db.scalars(select(DispatchOutboxEvent)).one()
+        row = db.scalars(
+            select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_type == "order")
+        ).one()
         assert row.status == OutboxEventStatus.PENDING
         assert row.attempts == 1
         assert row.last_error is not None and "ConnectionError" in row.last_error
@@ -597,7 +656,9 @@ def test_outbox_recovers_after_redis_outage_without_second_status_transition(dis
     assert summary["outcomes"][0]["outcome"] == "offer_created"
 
     with sf() as db:
-        row = db.scalars(select(DispatchOutboxEvent)).one()
+        row = db.scalars(
+            select(DispatchOutboxEvent).where(DispatchOutboxEvent.aggregate_type == "order")
+        ).one()
         assert row.status == OutboxEventStatus.PUBLISHED
         assert row.published_at is not None
         assert len(db.scalars(select(DispatchOffer)).all()) == 1

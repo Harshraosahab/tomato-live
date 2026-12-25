@@ -21,7 +21,7 @@ from typing import Any
 
 from redis import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config.settings import Settings
@@ -31,10 +31,71 @@ from app.models.dispatch import DispatchOutboxEvent
 from app.models.enums import OutboxEventStatus
 from app.models.mixins import utc_now
 from app.services.dispatch_queue_service import publish_dispatch_job
+from app.services.tracking_event_service import publish_tracking_event_with_status
 
 logger = get_logger(__name__)
 
 MAX_ERROR_LENGTH = 500
+TRACKING_OUTBOX_AGGREGATE_TYPE = "order_tracking"
+
+
+def publish_committed_tracking_event(
+    db: Session,
+    redis: Redis | None,
+    *,
+    order_id: uuid.UUID,
+    event_id: str,
+    event_type: str,
+    payload: dict[str, Any],
+    settings: Settings,
+    now: datetime | None = None,
+) -> str:
+    """Attempt immediate low-latency delivery of an ALREADY-COMMITTED tracking outbox event.
+
+    Because the `order_tracking` outbox row was committed inside the same PostgreSQL
+    transaction as the order lifecycle change, a crash before this call or a Redis outage
+    leaves the row `PENDING` for `publish_pending_outbox_events()` to retry safely.
+    """
+    now_dt = _resolve_now(now)
+    _, pub_status = publish_tracking_event_with_status(
+        redis,
+        order_id=order_id,
+        event_type=event_type,
+        payload=payload,
+        settings=settings,
+        event_id=event_id,
+        now=now_dt,
+    )
+    if pub_status not in ("published", "duplicate"):
+        return pub_status
+
+    try:
+        db.execute(
+            update(DispatchOutboxEvent)
+            .where(
+                DispatchOutboxEvent.event_id == event_id,
+                DispatchOutboxEvent.status == OutboxEventStatus.PENDING,
+            )
+            .values(
+                status=OutboxEventStatus.PUBLISHED,
+                published_at=now_dt,
+                last_error=None,
+                next_retry_at=None,
+            )
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.warning(
+            "Unable to mark committed tracking outbox event as published; worker retry will deduplicate",
+            extra={
+                "order_id": str(order_id),
+                "event_type": event_type,
+                "event_id": event_id,
+                "error_type": type(exc).__name__,
+            },
+        )
+    return pub_status
 
 
 def _resolve_now(now: datetime | None) -> datetime:
@@ -153,6 +214,35 @@ def publish_pending_outbox_events(
                     event_created_at = row.created_at
 
             row.attempts = int(row.attempts) + 1
+            if row.aggregate_type == TRACKING_OUTBOX_AGGREGATE_TYPE:
+                tracking_payload = {
+                    k: v
+                    for k, v in payload.items()
+                    if k not in ("event_id", "event_type", "created_at")
+                }
+                _, pub_status = publish_tracking_event_with_status(
+                    redis,
+                    order_id=order_id,
+                    event_type=row.event_type,
+                    payload=tracking_payload,
+                    settings=settings,
+                    event_id=row.event_id,
+                    now=event_created_at,
+                )
+                if pub_status in ("published", "duplicate"):
+                    row.status = OutboxEventStatus.PUBLISHED
+                    row.published_at = now_dt
+                    row.last_error = None
+                    row.next_retry_at = None
+                    published_event_ids.append(row.event_id)
+                else:
+                    delay = compute_backoff_seconds(row.attempts, settings)
+                    row.status = OutboxEventStatus.PENDING
+                    row.last_error = "RedisError: Tracking event stream publish failed"
+                    row.next_retry_at = now_dt + timedelta(seconds=delay)
+                    retry_event_ids.append(row.event_id)
+                continue
+
             try:
                 publish_dispatch_job(
                     redis,

@@ -1,1 +1,1 @@
-"""WebSocket/SSE package (reserved for upcoming live tracking)."""
+"""Real-time streaming package (Part 9 Server-Sent Events order tracking)."""
