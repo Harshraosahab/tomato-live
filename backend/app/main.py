@@ -1,0 +1,113 @@
+"""FastAPI application entrypoint and lifecycle management."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.dependencies import SettingsDep
+from app.api.v1.router import api_v1_router
+from app.config.settings import Settings, get_settings
+from app.core.constants import SERVICE_DESCRIPTION
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import get_logger, setup_logging
+from app.database.redis import close_redis, init_redis
+from app.database.session import dispose_db, init_db
+from app.middleware.request_logging import RequestLoggingMiddleware
+from app.schemas.common import AppInfoResponse, LivenessResponse, ReadinessResponse
+from app.services.health_service import get_app_info, get_liveness, get_readiness
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure the Tomato Live FastAPI application."""
+    cfg = settings or get_settings()
+    setup_logging(debug=cfg.debug)
+    logger = get_logger(__name__)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        logger.info(
+            "Starting application",
+            extra={"app_name": cfg.app_name, "environment": cfg.environment},
+        )
+        init_db(cfg)
+        init_redis(cfg)
+        try:
+            yield
+        finally:
+            logger.info("Shutting down application")
+            close_redis()
+            dispose_db()
+
+    application = FastAPI(
+        title=f"{cfg.app_name} API",
+        description=SERVICE_DESCRIPTION,
+        version=cfg.app_version,
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+        lifespan=lifespan,
+    )
+
+    if settings is not None:
+        application.dependency_overrides[get_settings] = lambda: cfg
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    application.add_middleware(RequestLoggingMiddleware)
+
+    register_exception_handlers(application)
+
+    @application.get(
+        "/",
+        response_model=AppInfoResponse,
+        tags=["Root"],
+        summary="Application information",
+    )
+    def root(app_settings: SettingsDep) -> dict[str, str]:
+        """Return basic Tomato Live application metadata."""
+        return get_app_info(app_settings)
+
+    @application.get(
+        "/health",
+        response_model=LivenessResponse,
+        tags=["Health & Status"],
+        summary="Liveness check",
+    )
+    def health(app_settings: SettingsDep) -> dict[str, str]:
+        """Return application liveness status."""
+        return get_liveness(app_settings)
+
+    @application.get(
+        "/health/ready",
+        response_model=ReadinessResponse,
+        tags=["Health & Status"],
+        responses={
+            status.HTTP_503_SERVICE_UNAVAILABLE: {
+                "model": ReadinessResponse,
+                "description": "One or more required dependencies are unavailable.",
+            }
+        },
+        summary="Readiness check",
+    )
+    def health_ready(app_settings: SettingsDep) -> JSONResponse:
+        """Check actual PostgreSQL and Redis connectivity."""
+        is_ready, payload = get_readiness(app_settings)
+        http_status = (
+            status.HTTP_200_OK if is_ready else status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+        return JSONResponse(status_code=http_status, content=payload)
+
+    application.include_router(api_v1_router)
+
+    return application
+
+
+app = create_app()

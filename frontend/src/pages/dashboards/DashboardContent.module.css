@@ -1,0 +1,63 @@
+.introGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.moduleCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.moduleLabel {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.moduleTitle {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.moduleNote {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.statusGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.statusBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.statusBoxHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.statusBoxDetail {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 900px) {
+  .introGrid,
+  .statusGrid {
+    grid-template-columns: 1fr;
+  }
+}

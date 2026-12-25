@@ -1,0 +1,55 @@
+"""SQLAlchemy ORM models package.
+
+Importing this package registers every business model with `Base.metadata`
+so Alembic autogenerate discovers the complete schema.
+"""
+
+from app.database.base import Base
+from app.models.dispatch import DispatchOffer
+from app.models.enums import (
+    AccountStatus,
+    ConversationStatus,
+    DispatchOfferStatus,
+    OrderStatus,
+    PaymentStatus,
+    RestaurantOperatingStatus,
+    RiderAvailability,
+    UserRole,
+    VehicleType,
+    WebhookProcessingStatus,
+)
+from app.models.idempotency import IdempotencyRecord
+from app.models.order import Order, OrderItem, OrderStatusHistory
+from app.models.payment import Payment
+from app.models.restaurant import MenuItem, Restaurant
+from app.models.rider import RiderLocation, RiderProfile
+from app.models.support import SupportConversation
+from app.models.user import User
+from app.models.webhook import WebhookEvent
+
+__all__ = [
+    "AccountStatus",
+    "Base",
+    "ConversationStatus",
+    "DispatchOffer",
+    "DispatchOfferStatus",
+    "IdempotencyRecord",
+    "MenuItem",
+    "Order",
+    "OrderItem",
+    "OrderStatus",
+    "OrderStatusHistory",
+    "Payment",
+    "PaymentStatus",
+    "Restaurant",
+    "RestaurantOperatingStatus",
+    "RiderAvailability",
+    "RiderLocation",
+    "RiderProfile",
+    "SupportConversation",
+    "User",
+    "UserRole",
+    "VehicleType",
+    "WebhookEvent",
+    "WebhookProcessingStatus",
+]

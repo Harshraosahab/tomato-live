@@ -1,0 +1,18 @@
+# AI Usage Disclosure — Tomato Live
+
+This file documents how AI assistance was used during **Part 1 (Full-Stack Project Initialization and Architecture)** of Tomato Live.
+
+## Tooling Used
+- **Assistant:** Antigravity (AI coding agent)
+
+## Scope of AI Assistance in Part 1
+1. **Workspace Inspection:** Checked existing workspace directory, installed runtimes (Python, Node.js, npm), and availability of local PostgreSQL and Redis binaries.
+2. **Project Scaffolding:** Generated the modular `frontend/` and `backend/` directory layout, `.gitignore`, `.env.example` templates, and PowerShell helper scripts.
+3. **Backend Implementation:** Authored the FastAPI application factory, Pydantic v2 settings, structured JSON logging, centralized error envelope handlers, SQLAlchemy 2.0 engine/session management, Alembic configuration, Redis connection lifecycle, `/`, `/health`, `/health/ready`, `/api/v1/*` endpoints, and Pytest tests.
+4. **Frontend Implementation:** Built the React 19 + Vite application with CSS Modules, landing page, login/registration form UIs with client-side validation, four responsive dashboard shells with honest empty states, Axios client, and real backend health status polling.
+5. **Documentation:** Drafted `README.md`, `ARCHITECTURE.md`, `docs/WINDOWS_SERVICES.md`, and this `AI_USAGE.md`.
+6. **Verification:** Executed backend Pytest suite, frontend Vite production build, and live endpoint probes against the running FastAPI server, reporting mocked vs. real infrastructure results honestly.
+
+## Manual Review & Ownership
+- Git repository management, commits, pushes, and deployments are performed strictly manually by the developer.
+- No secrets, real credentials, or fake production data were inserted into the codebase.
