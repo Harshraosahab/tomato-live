@@ -235,6 +235,33 @@ class Settings(BaseSettings):
         le=180,
         alias="DELAY_IN_TRANSIT_MINUTES",
     )
+    # Part 11: Smart Order Batching (optional bonus feature; off by default)
+    batching_enabled: bool = Field(default=False, alias="BATCHING_ENABLED")
+    batch_max_orders: int = Field(default=2, ge=2, le=5, alias="BATCH_MAX_ORDERS")
+    batch_max_pickup_distance_km: float = Field(
+        default=2.0,
+        gt=0.0,
+        le=50.0,
+        alias="BATCH_MAX_PICKUP_DISTANCE_KM",
+    )
+    batch_max_delivery_distance_km: float = Field(
+        default=3.0,
+        gt=0.0,
+        le=50.0,
+        alias="BATCH_MAX_DELIVERY_DISTANCE_KM",
+    )
+    batch_max_route_distance_km: float = Field(
+        default=12.0,
+        gt=0.0,
+        le=100.0,
+        alias="BATCH_MAX_ROUTE_DISTANCE_KM",
+    )
+    batch_max_wait_seconds: int = Field(
+        default=120,
+        ge=0,
+        le=1800,
+        alias="BATCH_MAX_WAIT_SECONDS",
+    )
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 
     # CORS

@@ -376,6 +376,21 @@ def process_dispatch_job(
         _mark_event_processed(redis, event_id, settings)
         return phase1_data
 
+    # --- Part 11: Optional smart order batching (falls back seamlessly to single-order dispatch) ---
+    if settings.batching_enabled:
+        from app.services.batch_service import try_create_and_assign_batch
+
+        batch_result = try_create_and_assign_batch(
+            db,
+            redis,
+            trigger_order_id=order_id,
+            settings=settings,
+            now=now_dt,
+        )
+        if batch_result is not None:
+            _mark_event_processed(redis, event_id, settings)
+            return batch_result
+
     # --- Phase 2: unlocked Redis GEO candidate search ---
     candidates = _ordered_candidate_ids(
         redis,

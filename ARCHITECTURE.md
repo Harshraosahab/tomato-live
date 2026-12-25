@@ -486,3 +486,20 @@ flowchart LR
 - **Order Resolution:** When `order_id` is omitted, auto-selects a single active order, asks a clarification question (`needs_clarification=True`, `candidate_order_ids=[...]`) when multiple active orders exist, or picks the most recent completed order.
 - **Provider Abstraction & Fallback:** Calls `{AI_BASE_URL}/chat/completions` with tool definitions and bounded tool-call rounds (max 3) via `httpx` when `AI_API_KEY` is configured and `AI_PROVIDER != "fallback"`. On missing key, timeout, HTTP error, or malformed output, falls back cleanly to the deterministic data-grounded engine and reports `provider="deterministic_fallback"`.
 - **Delay Classification:** Classifies strictly from verifiable timestamps and state (`PAYMENT_PENDING`, `RESTAURANT_ACCEPTANCE_DELAY`, `PREPARATION_DELAY`, `WAITING_FOR_RIDER`, `RIDER_ASSIGNMENT_DELAY`, `RIDER_PICKUP_DELAY`, `IN_TRANSIT_DELAY`, `LOCATION_UNAVAILABLE`, `NO_DELAY_DETECTED`, `UNKNOWN`). Returns evidence list, confidence score, and `is_approximate=True`.
+
+---
+
+## Smart Order Batching (Part 11 — Optional Bonus)
+
+- **Database Schema (`0005_dispatch_batches`):**
+  - `dispatch_batches`: `rider_id`, `batch_status` (`created`, `assigned`, `pickup_in_progress`, `in_transit`, `completed`, `cancelled`), `max_capacity >= 2`, `current_order_count` within capacity, `total_route_distance_km >= 0`, `estimated_completion_minutes`, `estimated_completion_at`, `completed_at`.
+  - `dispatch_batch_orders`: `batch_id`, `order_id`, unique `(batch_id, order_id)`, unique `(batch_id, stop_sequence)`, `CHECK (delivery_sequence > pickup_sequence)`, and partial unique index `uq_dispatch_batch_orders_one_active_per_order` (`WHERE is_active = true`).
+- **Matching & Greedy Route Ordering (`app/services/batch_service.py`):**
+  - Bounded query (limit 20) for eligible `ready_for_pickup`, paid, unassigned, non-batched orders.
+  - Pairwise Haversine compatibility checks for `BATCH_MAX_PICKUP_DISTANCE_KM` and `BATCH_MAX_DELIVERY_DISTANCE_KM`.
+  - Greedy nearest-feasible-stop heuristic starting from the rider's fresh GPS location enforces every pickup before its corresponding delivery and rejects routes exceeding `BATCH_MAX_ROUTE_DISTANCE_KM`. Clearly flagged approximate (straight-line Haversine, not road navigation).
+- **Concurrency & Dispatch Integration:**
+  - Inside `process_dispatch_job()`, runs only when `BATCHING_ENABLED=true`; falls back seamlessly to single-order offer dispatch when disabled or no compatible batch exists.
+  - Phase 1 runs unlocked candidate lookup + Redis GEO; Phase 2 locks `Order (sorted id ASC) → DispatchOffer (sorted id ASC) → RiderProfile` via `run_with_tx_retry()`, updates capacity atomically, cancels lingering pending offers, enqueues atomic `order_tracking` outbox events, and handles `IntegrityError` cleanly; Phase 3 publishes committed tracking events post-commit.
+  - `sync_batch_on_order_status_change()` runs inside `transition_order_status()` so cancelling or delivering one order preserves other valid orders in the batch and only marks the batch `COMPLETED` when all active orders finish.
+- **Privacy & Tracking:** `GET /api/batches/{batch_id}` and Part 9 `tracking_snapshot.batch_info` never expose other customers' names, phones, emails, exact addresses, or unrelated order IDs.

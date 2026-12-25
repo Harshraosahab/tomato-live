@@ -560,6 +560,17 @@ def transition_order_status(
         )
         db.add(history_entry)
 
+        # Part 11: Keep any active DispatchBatch / DispatchBatchOrder synchronized atomically.
+        if target_status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERED, OrderStatus.CANCELLED):
+            from app.services.batch_service import sync_batch_on_order_status_change
+
+            sync_batch_on_order_status_change(
+                db,
+                order_id=order.id,
+                new_status=target_status,
+                now=now,
+            )
+
         outbox_event_id: str | None = None
         if target_status == OrderStatus.READY_FOR_PICKUP:
             outbox_row = enqueue_outbox_event(

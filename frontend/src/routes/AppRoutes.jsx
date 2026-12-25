@@ -163,6 +163,14 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/dashboard/rider/batches"
+        element={
+          <ProtectedRoute allowedRoles={['rider']}>
+            <RiderDashboard section="batches" />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/dashboard/rider/route"
         element={
           <ProtectedRoute allowedRoles={['rider']}>

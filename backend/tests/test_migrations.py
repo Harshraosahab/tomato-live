@@ -22,7 +22,7 @@ def test_alembic_single_head_revision_exists() -> None:
     cfg = _alembic_config()
     scripts = ScriptDirectory.from_config(cfg)
     heads = scripts.get_heads()
-    assert heads == ["0004_support_messages"]
+    assert heads == ["0005_dispatch_batches"]
 
 
 def test_alembic_offline_postgresql_sql_generation() -> None:
@@ -62,6 +62,8 @@ def test_alembic_offline_postgresql_sql_generation() -> None:
         "webhook_events",
         "support_conversations",
         "support_messages",
+        "dispatch_batches",
+        "dispatch_batch_orders",
     ):
         assert f"CREATE TABLE {table}" in ddl
 
@@ -86,7 +88,7 @@ def test_alembic_upgrade_and_downgrade_cycle_on_temp_sqlite(tmp_path: Path, monk
         engine = create_engine(db_url)
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
-        assert len(tables - {"alembic_version"}) == 15
+        assert len(tables - {"alembic_version"}) == 17
         engine.dispose()
 
         command.downgrade(cfg, "base")

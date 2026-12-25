@@ -1,6 +1,7 @@
 import {
   Bike,
   CheckCircle2,
+  Layers,
   LayoutDashboard,
   Map,
   Navigation,
@@ -10,11 +11,13 @@ import { Alert } from '../../components/ui/Alert';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { RiderLocationView } from './RiderLocationView';
 import { RiderOffersView } from './RiderOffersView';
+import { RiderBatchesView } from './RiderBatchesView';
 
 const NAV_ITEMS = [
   { label: 'Overview', to: '/dashboard/rider', icon: LayoutDashboard, end: true },
   { label: 'Location Updates', to: '/dashboard/rider/location', icon: Navigation },
   { label: 'Dispatch Offers', to: '/dashboard/rider/offers', icon: Bike },
+  { label: 'Active Batches', to: '/dashboard/rider/batches', icon: Layers },
   { label: 'Active Route', to: '/dashboard/rider/route', icon: Map },
   { label: 'Completed Drops', to: '/dashboard/rider/history', icon: CheckCircle2 },
 ];
@@ -31,6 +34,10 @@ const SECTIONS = {
   offers: {
     title: 'Dispatch Offers',
     subtitle: 'Accept or reject incoming 30-second delivery offers from the background dispatch worker.',
+  },
+  batches: {
+    title: 'Active Batches',
+    subtitle: 'Multi-order delivery routes with pickup-before-delivery stop sequencing.',
   },
   route: {
     title: 'Active Route',
@@ -54,6 +61,7 @@ export function RiderDashboard({ section = 'overview' }) {
   const view = SECTIONS[section] || SECTIONS.overview;
   const showLocation = section === 'overview' || section === 'location';
   const showOffers = section === 'overview' || section === 'offers';
+  const showBatches = section === 'overview' || section === 'batches';
 
   return (
     <DashboardLayout
@@ -82,7 +90,17 @@ export function RiderDashboard({ section = 'overview' }) {
           <RiderOffersView />
         </>
       )}
-      {!showLocation && !showOffers && (
+      {showBatches && (
+        <>
+          {section === 'overview' && (
+            <h2 style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>
+              Delivery Batches
+            </h2>
+          )}
+          <RiderBatchesView />
+        </>
+      )}
+      {!showLocation && !showOffers && !showBatches && (
         <EmptyState
           icon={view.icon}
           title={view.emptyTitle}

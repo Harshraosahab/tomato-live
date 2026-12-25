@@ -5,9 +5,11 @@ so Alembic autogenerate discovers the complete schema.
 """
 
 from app.database.base import Base
+from app.models.batch import DispatchBatch, DispatchBatchOrder
 from app.models.dispatch import DispatchOffer, DispatchOutboxEvent
 from app.models.enums import (
     AccountStatus,
+    BatchStatus,
     ConversationStatus,
     DispatchOfferStatus,
     ExternalOrderStatus,
@@ -32,7 +34,10 @@ from app.models.webhook import WebhookEvent
 __all__ = [
     "AccountStatus",
     "Base",
+    "BatchStatus",
     "ConversationStatus",
+    "DispatchBatch",
+    "DispatchBatchOrder",
     "DispatchOffer",
     "DispatchOfferStatus",
     "DispatchOutboxEvent",

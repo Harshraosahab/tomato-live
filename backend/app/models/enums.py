@@ -121,6 +121,17 @@ class ConversationStatus(StrEnum):
     CLOSED = "closed"
 
 
+class BatchStatus(StrEnum):
+    """Lifecycle states for a multi-order delivery batch (Part 11)."""
+
+    CREATED = "created"
+    ASSIGNED = "assigned"
+    PICKUP_IN_PROGRESS = "pickup_in_progress"
+    IN_TRANSIT = "in_transit"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
 def enum_values(enum_cls: type[Enum]) -> list[str]:
     """Return canonical enum values for SQLAlchemy Enum(values_callable=...)."""
     return [member.value for member in enum_cls]

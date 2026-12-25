@@ -436,5 +436,26 @@ curl.exe -X POST http://127.0.0.1:8000/api/support/ask `
   -d '{"question":"Why is my order late?","order_id":"<ORDER_ID>"}'
 ```
 
+Implemented in Part 11 (Optional Bonus — disabled by default):
+- **Smart Order Batching (`dispatch_batches`, `dispatch_batch_orders`, Alembic migration `0005_dispatch_batches`):**
+  - Groups geographically compatible `ready_for_pickup` paid unassigned orders onto a single rider with sufficient remaining capacity.
+  - Bounded greedy nearest-feasible-stop route ordering strictly guarantees every pickup occurs before its corresponding delivery (`CHECK delivery_sequence > pickup_sequence`). **All route distances and completion times are approximate straight-line Haversine estimates — not actual road navigation or live traffic.**
+  - Reuses Part 8 canonical PostgreSQL lock order (`Order → DispatchOffer → RiderProfile`), `run_with_tx_retry`, zero Redis I/O under DB locks, and partial unique index `uq_dispatch_batch_orders_one_active_per_order` so no order can enter multiple active batches.
+  - Falls back cleanly to single-order dispatch when `BATCHING_ENABLED=false` or no compatible batch exists.
+- **Batch APIs:**
+  - `GET /api/riders/me/batches`, `GET /api/riders/me/batches/{batch_id}`
+  - `GET /api/batches/{batch_id}` (role-scoped; customers receive privacy-safe summary with zero other customer PII/addresses/order IDs)
+  - `POST /api/riders/me/batches/{batch_id}/start`, `POST /api/riders/me/batches/{batch_id}/orders/{order_id}/picked-up`, `POST /api/riders/me/batches/{batch_id}/orders/{order_id}/delivered`
+- **Part 9 Tracking Integration:** Adds optional privacy-safe `batch_info` to tracking snapshots when an order belongs to a batch.
+- **Rider Dashboard UI (`RiderBatchesView.jsx`):** Active Batches tab (`/dashboard/rider/batches`) showing stop sequence, approx. route distance, per-order status, and Start / Mark Picked Up / Mark Delivered actions.
+
+### Part 11 Environment Variables (placeholders in `backend/.env.example`)
+- `BATCHING_ENABLED=false` *(set `true` to enable in `dispatch_worker.py`)*
+- `BATCH_MAX_ORDERS=2`
+- `BATCH_MAX_PICKUP_DISTANCE_KM=2.0`
+- `BATCH_MAX_DELIVERY_DISTANCE_KM=3.0`
+- `BATCH_MAX_ROUTE_DISTANCE_KM=12.0`
+- `BATCH_MAX_WAIT_SECONDS=120`
+
 Not yet implemented (planned for future parts):
-- Smart order batching, surge-aware dispatch, standalone API rate limiting, SLA priority dispatch, and full admin analytics (Part 11+).
+- Surge-aware dispatch, standalone API rate limiting, SLA priority dispatch, and full admin analytics (Part 12+).

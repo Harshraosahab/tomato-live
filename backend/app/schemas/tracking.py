@@ -44,6 +44,7 @@ class TrackingSnapshotResponse(BaseModel):
     rider_location: dict[str, Any] | None = None
     location_available: bool = False
     eta: dict[str, Any] | None = None
+    batch_info: dict[str, Any] | None = None
     status_history: list[OrderStatusHistoryResponse] = Field(default_factory=list)
     is_terminal: bool = False
     snapshot_at: datetime

@@ -165,6 +165,8 @@ def test_all_13_tables_registered_on_base_metadata() -> None:
         "webhook_events",
         "support_conversations",
         "support_messages",
+        "dispatch_batches",
+        "dispatch_batch_orders",
     }
     assert set(Base.metadata.tables.keys()) == expected
 
