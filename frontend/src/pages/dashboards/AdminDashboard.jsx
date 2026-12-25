@@ -85,9 +85,9 @@ export function AdminDashboard({ section = 'overview' }) {
       pageSubtitle={view.subtitle}
       navItems={NAV_ITEMS}
     >
-      <Alert tone="info" title="Preview shell only (Part 1)">
-        Admin authorization and operational analytics are not implemented yet. Only the
-        infrastructure health cards below report live data from the backend.
+      <Alert tone="info" title="Admin analytics modules pending (Part 4+)">
+        Your admin session is authenticated. Infrastructure health cards below report live
+        backend readiness; analytics and moderation modules arrive in upcoming parts.
       </Alert>
 
       {showLiveHealth && (

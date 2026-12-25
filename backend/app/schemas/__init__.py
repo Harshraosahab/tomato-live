@@ -1,5 +1,6 @@
 """Pydantic v2 schemas package."""
 
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 from app.schemas.common import (
     AppInfoResponse,
     DependencyStatus,
@@ -47,6 +48,7 @@ __all__ = [
     "ErrorBody",
     "ErrorResponse",
     "IdempotencyRecordResponse",
+    "LoginRequest",
     "LivenessResponse",
     "MenuItemBase",
     "MenuItemCreate",
@@ -59,6 +61,7 @@ __all__ = [
     "PaymentCreate",
     "PaymentResponse",
     "ReadinessResponse",
+    "RegisterRequest",
     "RestaurantBase",
     "RestaurantCreate",
     "RestaurantResponse",
@@ -68,6 +71,7 @@ __all__ = [
     "RiderProfileResponse",
     "SupportConversationCreate",
     "SupportConversationResponse",
+    "TokenResponse",
     "UserBase",
     "UserCreate",
     "UserResponse",

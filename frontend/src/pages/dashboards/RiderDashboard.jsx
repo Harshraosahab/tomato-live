@@ -72,9 +72,9 @@ export function RiderDashboard({ section = 'overview' }) {
       pageSubtitle={view.subtitle}
       navItems={NAV_ITEMS}
     >
-      <Alert tone="info" title="Preview shell only (Part 1)">
-        Rider telemetry, Redis GEO queries, and dispatch assignment logic are intentionally
-        excluded from Part 1.
+      <Alert tone="info" title="Rider dispatch modules pending (Part 4+)">
+        Your rider session is authenticated. Redis GEO presence, telemetry, and dispatch
+        assignment logic will be connected in upcoming parts.
       </Alert>
 
       <EmptyState

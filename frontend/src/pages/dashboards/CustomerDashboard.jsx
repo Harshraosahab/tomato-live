@@ -73,9 +73,9 @@ export function CustomerDashboard({ section = 'overview' }) {
       pageSubtitle={view.subtitle}
       navItems={NAV_ITEMS}
     >
-      <Alert tone="info" title="Preview shell only (Part 1)">
-        Authentication and ordering APIs are not implemented yet. This workspace displays
-        honest empty states without mock orders or payment records.
+      <Alert tone="info" title="Ordering modules pending (Part 4+)">
+        Your customer session is authenticated. Ordering, payments, and live tracking APIs
+        will be connected in upcoming parts.
       </Alert>
 
       <EmptyState

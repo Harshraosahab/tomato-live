@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../utils/constants';
+import { getStoredToken } from '../utils/tokenStorage';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = 'NETWORK_ERROR', details = [] } = {}) {
@@ -9,6 +10,15 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+let unauthorizedHandler = null;
+
+/**
+ * Register a callback invoked when an authenticated request receives HTTP 401.
+ */
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
 }
 
 export function normalizeApiError(error) {
@@ -66,6 +76,11 @@ apiClient.interceptors.request.use(
     if (!config.headers['X-Request-ID'] && typeof crypto !== 'undefined' && crypto.randomUUID) {
       config.headers['X-Request-ID'] = crypto.randomUUID();
     }
+
+    const token = getStoredToken();
+    if (token && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
     return config;
   },
   (error) => Promise.reject(normalizeApiError(error))
@@ -73,7 +88,14 @@ apiClient.interceptors.request.use(
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => Promise.reject(normalizeApiError(error))
+  (error) => {
+    const normalized = normalizeApiError(error);
+    const skipAuthHandler = Boolean(error?.config?.skipAuthHandler);
+    if (normalized.status === 401 && !skipAuthHandler && typeof unauthorizedHandler === 'function') {
+      unauthorizedHandler(normalized);
+    }
+    return Promise.reject(normalized);
+  }
 );
 
 export default apiClient;

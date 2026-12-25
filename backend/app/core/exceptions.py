@@ -42,6 +42,54 @@ class NotFoundError(AppException):
         )
 
 
+class UnauthorizedError(AppException):
+    """Raised when authentication credentials are missing, invalid, or expired."""
+
+    def __init__(
+        self,
+        message: str = "Authentication required",
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="UNAUTHORIZED",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            details=details,
+        )
+
+
+class ForbiddenError(AppException):
+    """Raised when an authenticated actor lacks permission for an action."""
+
+    def __init__(
+        self,
+        message: str = "Access forbidden",
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="FORBIDDEN",
+            status_code=status.HTTP_403_FORBIDDEN,
+            details=details,
+        )
+
+
+class ConflictError(AppException):
+    """Raised when a resource conflicts with existing state."""
+
+    def __init__(
+        self,
+        message: str = "Resource conflict",
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="CONFLICT",
+            status_code=status.HTTP_409_CONFLICT,
+            details=details,
+        )
+
+
 class DependencyUnavailableError(AppException):
     """Raised when a required external dependency is unreachable."""
 

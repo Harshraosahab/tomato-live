@@ -7,6 +7,7 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api import auth
 from app.api.dependencies import SettingsDep
 from app.api.v1.router import api_v1_router
 from app.config.settings import Settings, get_settings
@@ -105,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return JSONResponse(status_code=http_status, content=payload)
 
+    application.include_router(auth.router)
     application.include_router(api_v1_router)
 
     return application

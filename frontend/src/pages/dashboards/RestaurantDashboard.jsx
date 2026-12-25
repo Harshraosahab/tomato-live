@@ -72,9 +72,9 @@ export function RestaurantDashboard({ section = 'overview' }) {
       pageSubtitle={view.subtitle}
       navItems={NAV_ITEMS}
     >
-      <Alert tone="info" title="Preview shell only (Part 1)">
-        Restaurant role authentication and order-management endpoints are planned for
-        subsequent parts.
+      <Alert tone="info" title="Restaurant modules pending (Part 4+)">
+        Your restaurant session is authenticated. Order management and kitchen workflow APIs
+        will be connected in upcoming parts.
       </Alert>
 
       <EmptyState

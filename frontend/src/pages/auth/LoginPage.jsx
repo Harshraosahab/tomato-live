@@ -1,20 +1,28 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
+import { DASHBOARD_ROUTES } from '../../utils/constants';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Alert } from '../../components/ui/Alert';
-import { Badge } from '../../components/ui/Badge';
 import { validateLoginForm } from '../../utils/validators';
 import styles from './AuthPage.module.css';
 
 export function LoginPage() {
+  const { login, isAuthenticated, user, loading } = useAuth();
+  const navigate = useNavigate();
+
   const [values, setValues] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formMessage, setFormMessage] = useState(null);
+
+  if (!loading && isAuthenticated && user?.role) {
+    return <Navigate to={DASHBOARD_ROUTES[user.role] || '/'} replace />;
+  }
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -27,6 +35,7 @@ export function LoginPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitting) return;
     setFormMessage(null);
 
     const validationErrors = validateLoginForm(values);
@@ -43,25 +52,31 @@ export function LoginPage() {
     setErrors({});
     setSubmitting(true);
 
-    // Brief UI loading demonstration only — backend authentication is NOT implemented in Part 1.
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    setSubmitting(false);
-
-    setFormMessage({
-      tone: 'warning',
-      title: 'Authentication backend not implemented yet',
-      text: 'Form validation succeeded. JWT login and session management are scheduled for an upcoming part.',
-    });
+    try {
+      const response = await login({
+        email: values.email.trim().toLowerCase(),
+        password: values.password,
+      });
+      const destination = DASHBOARD_ROUTES[response.user.role] || '/';
+      navigate(destination, { replace: true });
+    } catch (error) {
+      setFormMessage({
+        tone: 'danger',
+        title: error.status === 401 ? 'Authentication failed' : 'Unable to sign in',
+        text: error.message || 'Please check your credentials and try again.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className={styles.wrapper}>
       <Card padding="lg" className={styles.card}>
         <div className={styles.header}>
-          <Badge tone="neutral">Part 1 · UI Only</Badge>
           <h1 className={styles.title}>Sign in to Tomato Live</h1>
           <p className={styles.subtitle}>
-            Enter your account credentials to preview the sign-in flow.
+            Sign in to access your role-specific Tomato Live dashboard.
           </p>
         </div>
 
@@ -82,6 +97,7 @@ export function LoginPage() {
             value={values.email}
             onChange={handleChange}
             error={errors.email}
+            disabled={submitting}
           />
 
           <Input
@@ -94,6 +110,7 @@ export function LoginPage() {
             value={values.password}
             onChange={handleChange}
             error={errors.password}
+            disabled={submitting}
             rightElement={
               <button
                 type="button"
@@ -107,7 +124,7 @@ export function LoginPage() {
           />
 
           <Button type="submit" variant="primary" size="lg" fullWidth loading={submitting}>
-            {submitting ? 'Validating...' : 'Sign in'}
+            {submitting ? 'Signing in...' : 'Sign in'}
           </Button>
         </form>
 

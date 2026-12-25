@@ -1,12 +1,16 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Bike, Eye, EyeOff, Store, User } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
+import {
+  DASHBOARD_ROUTES,
+  REGISTRATION_ROLES,
+  VEHICLE_TYPES,
+} from '../../utils/constants';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Alert } from '../../components/ui/Alert';
-import { Badge } from '../../components/ui/Badge';
-import { REGISTRATION_ROLES } from '../../utils/constants';
 import { validateRegisterForm } from '../../utils/validators';
 import styles from './AuthPage.module.css';
 
@@ -17,6 +21,9 @@ const ROLE_ICONS = {
 };
 
 export function RegisterPage() {
+  const { register, isAuthenticated, user, loading } = useAuth();
+  const navigate = useNavigate();
+
   const [values, setValues] = useState({
     fullName: '',
     email: '',
@@ -24,12 +31,17 @@ export function RegisterPage() {
     password: '',
     confirmPassword: '',
     role: 'customer',
+    vehicleType: 'scooter',
   });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formMessage, setFormMessage] = useState(null);
+
+  if (!loading && isAuthenticated && user?.role) {
+    return <Navigate to={DASHBOARD_ROUTES[user.role] || '/'} replace />;
+  }
 
   const selectedRoleMeta = REGISTRATION_ROLES.find((r) => r.value === values.role);
 
@@ -52,6 +64,7 @@ export function RegisterPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitting) return;
     setFormMessage(null);
 
     const validationErrors = validateRegisterForm(values);
@@ -68,25 +81,48 @@ export function RegisterPage() {
     setErrors({});
     setSubmitting(true);
 
-    // Brief UI loading demonstration only — account creation backend is NOT implemented in Part 1.
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    setSubmitting(false);
+    try {
+      const payload = {
+        full_name: values.fullName.trim(),
+        email: values.email.trim().toLowerCase(),
+        phone_number: values.phone.trim(),
+        password: values.password,
+        role: values.role,
+      };
+      if (values.role === 'rider') {
+        payload.vehicle_type = values.vehicleType;
+      }
 
-    setFormMessage({
-      tone: 'warning',
-      title: 'Account creation backend not implemented yet',
-      text: `Validation passed for the ${selectedRoleMeta?.label || values.role} role. No account was created because registration endpoints are planned for a future part.`,
-    });
+      const response = await register(payload);
+      const destination = DASHBOARD_ROUTES[response.user.role] || '/';
+      navigate(destination, { replace: true });
+    } catch (error) {
+      const detailText =
+        error.details && error.details.length > 0
+          ? error.details.map((d) => `${d.field ? `${d.field}: ` : ''}${d.message}`).join(' ')
+          : error.message || 'Unable to complete registration. Please try again.';
+      setFormMessage({
+        tone: 'danger',
+        title:
+          error.status === 409
+            ? 'Email already registered'
+            : error.status === 403
+            ? 'Registration not permitted'
+            : 'Registration failed',
+        text: detailText,
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className={styles.wrapper}>
       <Card padding="lg" className={`${styles.card} ${styles.cardWide}`}>
         <div className={styles.header}>
-          <Badge tone="neutral">Part 1 · UI Only</Badge>
           <h1 className={styles.title}>Create your Tomato Live account</h1>
           <p className={styles.subtitle}>
-            Choose a role and preview the registration form and validation rules.
+            Choose your account role to get started. Admin accounts cannot be publicly registered.
           </p>
         </div>
 
@@ -109,6 +145,7 @@ export function RegisterPage() {
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
+                    disabled={submitting}
                     onClick={() => handleRoleSelect(role.value)}
                     className={`${styles.roleOption} ${
                       isSelected ? styles.roleSelected : ''
@@ -130,6 +167,35 @@ export function RegisterPage() {
             )}
           </div>
 
+          {values.role === 'rider' && (
+            <div className={styles.roleGroup}>
+              <label htmlFor="register-vehicle-type" className={styles.roleLabel}>
+                Vehicle type
+              </label>
+              <select
+                id="register-vehicle-type"
+                name="vehicleType"
+                value={values.vehicleType}
+                onChange={handleChange}
+                disabled={submitting}
+                style={{
+                  height: '42px',
+                  padding: '0 12px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--color-border-strong)',
+                  backgroundColor: 'var(--color-surface)',
+                  color: 'var(--color-text)',
+                }}
+              >
+                {VEHICLE_TYPES.map((vt) => (
+                  <option key={vt.value} value={vt.value}>
+                    {vt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <Input
             id="register-fullname"
             name="fullName"
@@ -140,6 +206,7 @@ export function RegisterPage() {
             value={values.fullName}
             onChange={handleChange}
             error={errors.fullName}
+            disabled={submitting}
           />
 
           <Input
@@ -152,6 +219,7 @@ export function RegisterPage() {
             value={values.email}
             onChange={handleChange}
             error={errors.email}
+            disabled={submitting}
           />
 
           <Input
@@ -164,6 +232,7 @@ export function RegisterPage() {
             value={values.phone}
             onChange={handleChange}
             error={errors.phone}
+            disabled={submitting}
           />
 
           <Input
@@ -176,6 +245,7 @@ export function RegisterPage() {
             value={values.password}
             onChange={handleChange}
             error={errors.password}
+            disabled={submitting}
             rightElement={
               <button
                 type="button"
@@ -198,6 +268,7 @@ export function RegisterPage() {
             value={values.confirmPassword}
             onChange={handleChange}
             error={errors.confirmPassword}
+            disabled={submitting}
             rightElement={
               <button
                 type="button"
@@ -213,7 +284,7 @@ export function RegisterPage() {
           />
 
           <Button type="submit" variant="primary" size="lg" fullWidth loading={submitting}>
-            {submitting ? 'Validating...' : 'Validate registration'}
+            {submitting ? 'Creating account...' : 'Create account'}
           </Button>
         </form>
 

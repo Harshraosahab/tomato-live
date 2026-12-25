@@ -1,6 +1,11 @@
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
 
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+export const AUTH_API_BASE_URL = `${API_ORIGIN}/api/auth`;
+
+export const TOKEN_STORAGE_KEY = 'tomato_live_access_token';
+
 export const REGISTRATION_ROLES = [
   {
     value: 'customer',
@@ -17,6 +22,13 @@ export const REGISTRATION_ROLES = [
     label: 'Rider',
     description: 'Receive dispatch assignments and share live route updates.',
   },
+];
+
+export const VEHICLE_TYPES = [
+  { value: 'bicycle', label: 'Bicycle' },
+  { value: 'scooter', label: 'Scooter' },
+  { value: 'motorcycle', label: 'Motorcycle' },
+  { value: 'car', label: 'Car' },
 ];
 
 export const DASHBOARD_ROUTES = {

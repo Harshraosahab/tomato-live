@@ -1,17 +1,12 @@
 import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { Bell, Menu, UserCircle2, X, Home } from 'lucide-react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Bell, LogOut, Menu, UserCircle2, X, Home } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { Logo } from '../components/common/Logo';
 import { BackendStatusBadge } from '../components/common/BackendStatusBadge';
 import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
 import styles from './DashboardLayout.module.css';
-
-const ROLE_SWITCH_LINKS = [
-  { label: 'Customer', to: '/dashboard/customer' },
-  { label: 'Restaurant', to: '/dashboard/restaurant' },
-  { label: 'Rider', to: '/dashboard/rider' },
-  { label: 'Admin', to: '/dashboard/admin' },
-];
 
 export function DashboardLayout({
   roleLabel,
@@ -20,9 +15,16 @@ export function DashboardLayout({
   navItems,
   children,
 }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const closeSidebar = () => setSidebarOpen(false);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <div className={styles.shell}>
@@ -51,7 +53,7 @@ export function DashboardLayout({
 
         <div className={styles.roleTag}>
           <Badge tone="brand">{roleLabel} Workspace</Badge>
-          <span className={styles.previewText}>UI Shell Preview</span>
+          <span className={styles.previewText}>Authenticated</span>
         </div>
 
         <nav className={styles.sidebarNav} aria-label={`${roleLabel} navigation`}>
@@ -75,25 +77,14 @@ export function DashboardLayout({
         </nav>
 
         <div className={styles.roleSwitcher}>
-          <p className={styles.switcherTitle}>Preview other shells</p>
-          <div className={styles.switcherGrid}>
-            {ROLE_SWITCH_LINKS.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                onClick={closeSidebar}
-                className={({ isActive }) =>
-                  `${styles.switcherChip} ${isActive ? styles.switcherChipActive : ''}`
-                }
-              >
-                {link.label}
-              </NavLink>
-            ))}
-          </div>
-          <Link to="/" className={styles.backHomeLink}>
+          <Link to="/" onClick={closeSidebar} className={styles.backHomeLink}>
             <Home size={14} aria-hidden="true" />
             <span>Back to Landing Page</span>
           </Link>
+          <Button variant="secondary" size="sm" fullWidth onClick={handleLogout}>
+            <LogOut size={15} aria-hidden="true" />
+            Log out
+          </Button>
         </div>
       </aside>
 
@@ -132,8 +123,8 @@ export function DashboardLayout({
             <div className={styles.profileChip}>
               <UserCircle2 size={22} className={styles.profileIcon} aria-hidden="true" />
               <div className={styles.profileMeta}>
-                <span className={styles.profileName}>Guest Preview</span>
-                <span className={styles.profileRole}>{roleLabel} (No Auth Yet)</span>
+                <span className={styles.profileName}>{user?.full_name || 'Account'}</span>
+                <span className={styles.profileRole}>{user?.role || roleLabel}</span>
               </div>
             </div>
           </div>
