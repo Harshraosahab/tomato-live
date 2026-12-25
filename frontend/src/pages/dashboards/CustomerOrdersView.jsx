@@ -6,6 +6,7 @@ import {
   formatCurrency,
   formatDateTime,
   formatOrderStatus,
+  getPaymentBadgeTone,
   getStatusBadgeTone,
 } from '../../utils/formatters';
 import { Alert } from '../../components/ui/Alert';
@@ -88,9 +89,14 @@ export function CustomerOrdersView() {
                     <h3 className={styles.restName}>{order.restaurant_name || 'Restaurant'}</h3>
                     <p className={styles.orderId}>{order.id}</p>
                   </div>
-                  <Badge tone={getStatusBadgeTone(order.status)}>
-                    {formatOrderStatus(order.status)}
-                  </Badge>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <Badge tone={getStatusBadgeTone(order.status)}>
+                      Order: {formatOrderStatus(order.status)}
+                    </Badge>
+                    <Badge tone={getPaymentBadgeTone(order.payment_status)}>
+                      Payment: {formatOrderStatus(order.payment_status)}
+                    </Badge>
+                  </div>
                 </div>
 
                 <div className={styles.orderMetaRow}>
@@ -103,8 +109,17 @@ export function CustomerOrdersView() {
 
                 <div className={styles.actionRow}>
                   <Link to={`/dashboard/customer/orders/${order.id}`}>
-                    <Button variant="secondary" size="sm">
-                      View Details &amp; Timeline
+                    <Button
+                      variant={
+                        order.payment_status !== 'successful' && order.status !== 'cancelled'
+                          ? 'primary'
+                          : 'secondary'
+                      }
+                      size="sm"
+                    >
+                      {order.payment_status !== 'successful' && order.status !== 'cancelled'
+                        ? 'Pay & View Details'
+                        : 'View Details & Timeline'}
                     </Button>
                   </Link>
                 </div>

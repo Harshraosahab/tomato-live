@@ -28,6 +28,7 @@ from app.models.enums import (
 from app.models.idempotency import IdempotencyRecord
 from app.models.mixins import utc_now
 from app.models.order import Order, OrderItem, OrderStatusHistory
+from app.models.payment import Payment
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.user import User
 from app.schemas.order import (
@@ -38,6 +39,7 @@ from app.schemas.order import (
     PaginatedOrdersResponse,
 )
 from app.services.order_state_machine import can_transition, get_allowed_next_statuses
+from app.services.payment_service import compute_effective_payment_status
 
 logger = get_logger(__name__)
 
@@ -101,7 +103,7 @@ def _serialize_order(order: Order, *, include_history: bool = True) -> OrderDeta
         id=order.id,
         status=order.order_status,
         order_status=order.order_status,
-        payment_status=PaymentStatus.PENDING,
+        payment_status=compute_effective_payment_status(list(order.payments)),
         customer_user_id=order.customer_user_id,
         restaurant_id=order.restaurant_id,
         restaurant_name=order.restaurant.name if order.restaurant is not None else "",
@@ -128,6 +130,7 @@ def _load_order_with_relations(db: Session, order_id: uuid.UUID) -> Order | None
             selectinload(Order.restaurant),
             selectinload(Order.items).selectinload(OrderItem.menu_item),
             selectinload(Order.status_history),
+            selectinload(Order.payments),
         )
     )
     return db.scalar(stmt)
@@ -326,6 +329,7 @@ def list_orders_for_user(
             selectinload(Order.restaurant),
             selectinload(Order.items).selectinload(OrderItem.menu_item),
             selectinload(Order.status_history),
+            selectinload(Order.payments),
         )
         .order_by(Order.created_at.desc())
         .offset((page - 1) * page_size)
@@ -398,6 +402,19 @@ def transition_order_status(
         raise ConflictError(
             f"Invalid order status transition from '{current_status.value}' to '{target_status.value}'."
         )
+
+    # Mandatory challenge rule: only accept/confirm an order after payment succeeds.
+    if target_status == OrderStatus.CONFIRMED:
+        paid = db.scalar(
+            select(Payment.id).where(
+                Payment.order_id == order.id,
+                Payment.payment_status == PaymentStatus.SUCCESSFUL,
+            )
+        )
+        if paid is None:
+            raise ConflictError(
+                "Order cannot be accepted/confirmed until payment succeeds."
+            )
 
     now = utc_now()
     # Conditional atomic UPDATE protects against concurrent conflicting status updates

@@ -12,6 +12,7 @@ This file documents how AI assistance was used during **Part 1 (Full-Stack Proje
 4. **Frontend Implementation:** Built the React 19 + Vite application with CSS Modules, landing page, login/registration form UIs with client-side validation, four responsive dashboard shells with honest empty states, Axios client, and real backend health status polling.
 5. **Documentation:** Drafted `README.md`, `ARCHITECTURE.md`, `docs/WINDOWS_SERVICES.md`, and this `AI_USAGE.md`.
 6. **Verification:** Executed backend Pytest suite, frontend Vite production build, and live endpoint probes against the running FastAPI server, reporting mocked vs. real infrastructure results honestly.
+7. **Parts 2–5 Extensions:** Added SQLAlchemy 2.0 domain models and Alembic migration `0001_initial_schema` (Part 2), Argon2id/JWT auth and RBAC across backend and frontend (Part 3), order management/state machine/idempotency (Part 4), and payment initiation, HMAC-SHA256 webhook verification, PostgreSQL concurrency test, and sandbox UI integration (Part 5).
 
 ## Manual Review & Ownership
 - Git repository management, commits, pushes, and deployments are performed strictly manually by the developer.

@@ -30,6 +30,20 @@ export function getStatusBadgeTone(status) {
   }
 }
 
+export function getPaymentBadgeTone(status) {
+  switch (String(status || '').toLowerCase()) {
+    case 'successful':
+      return 'success';
+    case 'failed':
+      return 'danger';
+    case 'refunded':
+      return 'info';
+    case 'pending':
+    default:
+      return 'warning';
+  }
+}
+
 export function formatDateTime(isoString) {
   if (!isoString) return '—';
   const date = new Date(isoString);

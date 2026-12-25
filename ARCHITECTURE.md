@@ -303,3 +303,25 @@ Only `pending -> confirmed|cancelled`, `confirmed -> preparing|cancelled`, and `
 4. If the key already exists with a **different** fingerprint, the backend returns `HTTP 409 Conflict`.
 5. On a new request, `Order`, `OrderItem`s, initial `OrderStatusHistory`, and `IdempotencyRecord` are committed in **one atomic database transaction**. Failed validations roll back completely so no misleading idempotency record remains.
 6. Simultaneous duplicate requests are serialized by PostgreSQL unique constraints (`uq_idempotency_records_user_id_idempotency_key` and `uq_orders_customer_user_id_idempotency_key`); losing transactions roll back and replay the winning response.
+
+---
+
+## Payment Integration & Secure Webhook Processing (Part 5)
+
+### Official Webhook Contract (`POST /api/payments/webhook`)
+- **Signature header:** `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256>`
+- **Signed payload:** `HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, "<t>.<raw_body_bytes>")` using exact raw request body bytes and constant-time comparison (`hmac.compare_digest`).
+- **Replay protection:** rejects timestamps older or newer than `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` (default `300` s).
+- **Mandatory JSON payload (no extra mandatory fields):**
+  ```json
+  { "id": "evt_123", "type": "payment.succeeded", "data": { "order_id": "order_123", "amount": 500 } }
+  ```
+
+### Webhook Idempotency, Concurrency & Payment Gate
+1. Signature verification and payload/amount checks run before mutating payment state.
+2. Event ID is claimed atomically via `INSERT INTO webhook_events (provider_event_id, ...)` backed by PostgreSQL unique index `ix_webhook_events_provider_event_id`.
+3. Duplicate sequential or concurrent webhook deliveries catch `IntegrityError`, roll back, and return `200 OK` with `"status": "duplicate"` and `X-Webhook-Duplicate: true`.
+4. Order and Payment rows are locked with `SELECT ... FOR UPDATE` on PostgreSQL; amount is checked strictly against `Order.total` using `Decimal`.
+5. Late `payment.failed` or repeated `payment.succeeded` events on an already-paid order are safely marked `ignored` without downgrading or double-applying payment.
+6. **State-machine payment gate:** `transition_order_status()` rejects `pending -> confirmed` with `HTTP 409` unless a `Payment` row with `payment_status = successful` exists for that order.
+7. **Local sandbox flow:** `POST /api/payments/{payment_id}/sandbox-simulate` (disabled in `production`) signs a webhook server-side and routes through the exact same verifier and transaction pipeline; `PAYMENT_WEBHOOK_SECRET` is never exposed to the frontend.

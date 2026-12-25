@@ -23,6 +23,8 @@ from app.models import (
     Order,
     OrderStatus,
     OrderStatusHistory,
+    Payment,
+    PaymentStatus,
     Restaurant,
     RestaurantOperatingStatus,
     User,
@@ -482,6 +484,27 @@ def test_order_state_machine_transitions_history_and_rbac(order_env: dict) -> No
     )
     assert bad.status_code == 409
 
+    # Mandatory Part 5 rule: cannot confirm order while payment is pending
+    unpaid_confirm = client.post(
+        f"/api/orders/{order_id}/status",
+        json={"status": "CONFIRMED"},
+        headers=_auth(tokens["owner1"]),
+    )
+    assert unpaid_confirm.status_code == 409
+
+    # Record verified successful payment for the order so restaurant can accept it
+    with sf() as db:
+        db.add(
+            Payment(
+                order_id=uuid.UUID(order_id),
+                payment_provider="sandbox",
+                provider_transaction_id=f"tx_{order_id}",
+                amount=Decimal(str(created["total"])),
+                payment_status=PaymentStatus.SUCCESSFUL,
+            )
+        )
+        db.commit()
+
     # 16. Valid transitions: pending -> confirmed -> preparing -> ready_for_pickup
     for next_status in ("CONFIRMED", "preparing", "READY_FOR_PICKUP"):
         ok = client.post(
@@ -530,6 +553,18 @@ def test_concurrent_conflicting_status_updates_preserve_integrity(order_env: dic
         json=_order_payload(ids["rest_open"], [{"menu_item_id": ids["item_pizza"], "quantity": 1}]),
         headers=_auth(tokens["customer"], "idem-sm-race"),
     ).json()["id"]
+
+    with sf() as db:
+        db.add(
+            Payment(
+                order_id=uuid.UUID(order_id),
+                payment_provider="sandbox",
+                provider_transaction_id=f"tx_race_{order_id}",
+                amount=Decimal("289.50"),
+                payment_status=PaymentStatus.SUCCESSFUL,
+            )
+        )
+        db.commit()
 
     def _transition(target: str) -> int:
         with TestClient(app, raise_server_exceptions=False) as local_client:

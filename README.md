@@ -289,8 +289,17 @@ Implemented in Part 4:
 - Role-scoped order retrieval (`GET /api/orders`, `GET /api/orders/{order_id}`) with pagination and `404` concealment for inaccessible orders.
 - Customer ordering UI (restaurant discovery, menu, cart with single-restaurant guard, idempotent checkout retry key reuse, order list, order details with status timeline) and restaurant incoming-order management UI.
 
+Implemented in Part 5:
+- Payment initiation (`POST /api/payments/initiate`, `CUSTOMER` only) using authoritative database `Order.total`, preventing duplicate pending rows and blocking already-paid or cancelled orders.
+- Payment status retrieval (`GET /api/payments/orders/{order_id}`) with strict ownership/role checks.
+- Official AccioJob Round 2 HMAC-SHA256 webhook receiver (`POST /api/payments/webhook`) verifying `X-Signature: t=<unix>,v1=<hex>` over `"<t>.<raw_body>"` with `PAYMENT_WEBHOOK_SECRET` (`whsec_aiopen_r2_test` for local evaluation), constant-time comparison, ±300s timestamp freshness, exact amount validation, `WebhookEvent` deduplication, and PostgreSQL row locking.
+- Mandatory state-machine gate: orders cannot be accepted/confirmed (`pending -> confirmed`) until a verified successful payment exists (`HTTP 409` otherwise).
+- Local non-production sandbox completion helper (`POST /api/payments/{payment_id}/sandbox-simulate`) routing through the exact same signed webhook pipeline (never exposing `PAYMENT_WEBHOOK_SECRET` to React).
+- Customer **My Orders** and **Order Details** UI updated with payment badges, clearly labeled sandbox payment controls, and restaurant acceptance gating indicators.
+
+*Mock/sandbox notice:* No real payment gateway is connected. All browser payments are local sandbox simulations; no real cards are charged.
+
 Not yet implemented (planned for future parts):
-- Payment processing and webhook signature verification (Part 5).
 - Rider location updates, Redis GEO, background dispatch queues, concurrency-safe rider assignment.
 - WebSocket/SSE live tracking and ETA calculation.
 - AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics.

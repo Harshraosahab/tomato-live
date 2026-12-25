@@ -5,6 +5,7 @@ import {
   formatCurrency,
   formatDateTime,
   formatOrderStatus,
+  getPaymentBadgeTone,
   getStatusBadgeTone,
 } from '../../utils/formatters';
 import { Alert } from '../../components/ui/Alert';
@@ -117,9 +118,14 @@ export function RestaurantOrdersView() {
                     <h3 className={styles.restName}>{order.restaurant_name}</h3>
                     <p className={styles.orderId}>Order ID: {order.id}</p>
                   </div>
-                  <Badge tone={getStatusBadgeTone(order.status)}>
-                    {formatOrderStatus(order.status)}
-                  </Badge>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <Badge tone={getStatusBadgeTone(order.status)}>
+                      Order: {formatOrderStatus(order.status)}
+                    </Badge>
+                    <Badge tone={getPaymentBadgeTone(order.payment_status)}>
+                      Payment: {formatOrderStatus(order.payment_status)}
+                    </Badge>
+                  </div>
                 </div>
 
                 <ul className={styles.itemBulletList}>
@@ -145,6 +151,8 @@ export function RestaurantOrdersView() {
                   <div className={styles.actionRow}>
                     {order.allowed_next_statuses.map((nextStatus) => {
                       const isCancel = nextStatus === 'cancelled';
+                      const blockedByPayment =
+                        nextStatus === 'confirmed' && order.payment_status !== 'successful';
                       const key = `${order.id}:${nextStatus}`;
                       return (
                         <Button
@@ -152,13 +160,23 @@ export function RestaurantOrdersView() {
                           variant={isCancel ? 'secondary' : 'primary'}
                           size="sm"
                           loading={updatingId === key}
-                          disabled={updatingId !== null}
+                          disabled={updatingId !== null || blockedByPayment}
+                          title={
+                            blockedByPayment
+                              ? 'Order cannot be accepted until payment succeeds'
+                              : undefined
+                          }
                           onClick={() => handleTransition(order.id, nextStatus)}
                         >
                           {TRANSITION_LABELS[nextStatus] || formatOrderStatus(nextStatus)}
                         </Button>
                       );
                     })}
+                    {order.status === 'pending' && order.payment_status !== 'successful' && (
+                      <span className={styles.noteText}>
+                        Awaiting verified payment before accepting.
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <p className={styles.noteText}>

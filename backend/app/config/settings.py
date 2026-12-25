@@ -52,6 +52,12 @@ class Settings(BaseSettings):
         default=30, ge=1, alias="ACCESS_TOKEN_EXPIRE_MINUTES"
     )
     payment_webhook_secret: str = Field(default="", alias="PAYMENT_WEBHOOK_SECRET")
+    webhook_timestamp_tolerance_seconds: int = Field(
+        default=300,
+        ge=1,
+        le=3600,
+        alias="WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS",
+    )
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 

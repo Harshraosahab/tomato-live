@@ -7,7 +7,7 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, orders, restaurants
+from app.api import auth, orders, payments, restaurants
 from app.api.dependencies import SettingsDep
 from app.api.v1.router import api_v1_router
 from app.config.settings import Settings, get_settings
@@ -109,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(auth.router)
     application.include_router(restaurants.router)
     application.include_router(orders.router)
+    application.include_router(payments.router)
     application.include_router(api_v1_router)
 
     return application

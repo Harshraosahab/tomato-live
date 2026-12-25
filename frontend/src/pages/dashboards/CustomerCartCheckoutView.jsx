@@ -120,14 +120,14 @@ export function CustomerCartCheckoutView() {
           <span>Restaurant: <strong>{placedOrder.restaurant_name}</strong></span>
           <span>Authoritative Total: <strong>{formatCurrency(placedOrder.total)}</strong></span>
         </div>
-        <Alert tone="info" title="Payment not processed yet (Part 5)">
-          Payment status is <strong>{placedOrder.payment_status}</strong>. Payment
-          processing and webhooks will be implemented in Part 5.
+        <Alert tone="info" title="Next step: Complete sandbox payment">
+          Payment status is <strong>{placedOrder.payment_status}</strong>. Open Order
+          Details to initiate and verify a local sandbox payment (no real charge).
         </Alert>
         <div className={styles.actionRow}>
           <Link to={`/dashboard/customer/orders/${placedOrder.id}`}>
             <Button variant="primary" size="sm">
-              View Order Details
+              Pay &amp; View Order Details
             </Button>
           </Link>
           <Link to="/dashboard/customer/orders">
