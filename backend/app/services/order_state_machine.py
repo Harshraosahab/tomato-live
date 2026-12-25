@@ -32,7 +32,7 @@ PART_4_ALLOWED_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
     OrderStatus.PREPARING: frozenset(
         {OrderStatus.READY_FOR_PICKUP, OrderStatus.CANCELLED}
     ),
-    OrderStatus.READY_FOR_PICKUP: frozenset(),
+    OrderStatus.READY_FOR_PICKUP: frozenset({OrderStatus.CANCELLED}),
     OrderStatus.ASSIGNED: frozenset(),
     OrderStatus.PICKED_UP: frozenset(),
     OrderStatus.IN_TRANSIT: frozenset(),

@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -40,6 +41,20 @@ class DispatchOffer(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ),
         Index("ix_dispatch_offers_order_status", "order_id", "offer_status"),
         Index("ix_dispatch_offers_rider_status", "rider_id", "offer_status"),
+        Index(
+            "uq_dispatch_offers_one_pending_per_order",
+            "order_id",
+            unique=True,
+            postgresql_where=text("offer_status = 'pending'"),
+            sqlite_where=text("offer_status = 'pending'"),
+        ),
+        Index(
+            "uq_dispatch_offers_one_accepted_per_order",
+            "order_id",
+            unique=True,
+            postgresql_where=text("offer_status = 'accepted'"),
+            sqlite_where=text("offer_status = 'accepted'"),
+        ),
     )
 
     order_id: Mapped[uuid.UUID] = mapped_column(

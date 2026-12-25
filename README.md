@@ -353,7 +353,23 @@ cd backend
 4. As **Customer**, place and sandbox-pay an order. As **Restaurant**, advance `confirmed -> preparing -> ready_for_pickup`.
 5. Confirm the dispatch worker logs `offer_created` and the Rider sees the offer with a 30-second countdown. Test rejecting/letting it expire (worker moves to next eligible rider or leaves order `ready_for_pickup` pending dispatch) and accepting (order becomes `assigned`, rider becomes `busy`).
 
+Implemented in Part 8:
+- **PostgreSQL Row-Level Locking & Canonical Lock Order** (`Order → DispatchOffer → RiderProfile`, with `populate_existing=True` and `app/database/tx.py` bounded retry for PostgreSQL `40P01`/`40001`).
+- **Partial Unique Indexes** (Alembic migration `0003_part8_concurrency_indexes`): `uq_dispatch_offers_one_pending_per_order` and `uq_dispatch_offers_one_accepted_per_order` enforce database-authoritative offer uniqueness across workers even if Redis dedup markers disappear.
+- **No Redis/network I/O under DB locks:** `process_dispatch_job()` uses a 3-phase flow (short locked check → unlocked Redis GEO → short locked assignment).
+- **Multi-capacity rider support (`capacity=1` and `capacity=2`):** Riders stay `AVAILABLE` while `current_active_order_count < max_order_capacity`, transition to `BUSY` when full, and release capacity atomically on `delivered`.
+- **Cancellation & fulfillment race protection:** Cancelling a `ready_for_pickup` order atomically cancels all `pending` offers inside the same transaction; concurrent pickup/delivery calls cannot duplicate history rows or double-decrement rider counts.
+- **Real PostgreSQL concurrency test suite** (`backend/tests/test_dispatch_concurrency.py`, Scenarios A–J) with `ThreadPoolExecutor` + `threading.Barrier`, separate sessions, and reusable database invariant checks.
+
+### Apply Migrations & Run Concurrency Tests (Windows PowerShell)
+
+```powershell
+cd backend
+.\venv\Scripts\alembic.exe upgrade head
+.\venv\Scripts\alembic.exe current
+.\venv\Scripts\python.exe -m pytest tests/test_dispatch_concurrency.py -v
+```
+
 Not yet implemented (planned for future parts):
-- Full multi-worker concurrency hardening, row-level locking across assignment races, and stress tests (Part 8).
-- WebSocket/SSE live tracking and ETA calculation.
+- WebSocket/SSE live tracking, Leaflet map, and ETA calculation (Part 9+).
 - AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics.

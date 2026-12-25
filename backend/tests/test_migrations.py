@@ -22,7 +22,7 @@ def test_alembic_single_head_revision_exists() -> None:
     cfg = _alembic_config()
     scripts = ScriptDirectory.from_config(cfg)
     heads = scripts.get_heads()
-    assert heads == ["0002_dispatch_outbox_events"]
+    assert heads == ["0003_part8_concurrency_indexes"]
 
 
 def test_alembic_offline_postgresql_sql_generation() -> None:

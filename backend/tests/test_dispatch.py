@@ -793,7 +793,10 @@ def test_expired_offer_cannot_be_accepted_and_triggers_next_rider(dispatch_env: 
     # Now test worker-driven expiry sweep re-enqueuing next rider (Rider 2)
     with sf() as db:
         o = db.get(Order, ids["order"])
-        # Reset offer1 back to pending to verify expire_overdue_offers() itself marks it expired + re-enqueues
+        # Reset offer1 back to pending (and clear the prior outbox row created during accept)
+        # to verify expire_overdue_offers() itself marks it expired + re-enqueues exactly once
+        from sqlalchemy import delete
+        db.execute(delete(DispatchOutboxEvent))
         off1 = db.get(DispatchOffer, offer1_id)
         off1.offer_status = DispatchOfferStatus.PENDING
         db.commit()

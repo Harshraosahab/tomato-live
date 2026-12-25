@@ -21,7 +21,10 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.logging import get_logger
+from app.database.tx import is_postgresql, run_with_tx_retry
+from app.models.dispatch import DispatchOffer
 from app.models.enums import (
+    DispatchOfferStatus,
     OrderStatus,
     PaymentStatus,
     RestaurantOperatingStatus,
@@ -409,142 +412,168 @@ def transition_order_status(
     if actor.role == UserRole.RIDER and target_status not in RIDER_FULFILLMENT_STATUSES:
         raise ForbiddenError("Riders may only perform pickup and delivery transitions.")
 
-    stmt = (
-        select(Order)
-        .where(Order.id == order_id)
-        .options(selectinload(Order.restaurant))
-    )
-    bind = db.get_bind()
-    if bind is not None and bind.dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-
-    order = db.scalar(stmt)
-    if order is None:
-        raise NotFoundError("Order not found.")
-
-    current_status = order.order_status
-    assigned_rider_profile: RiderProfile | None = None
-
-    if actor.role == UserRole.RIDER:
-        assigned_rider_profile = db.scalar(
-            select(RiderProfile).where(RiderProfile.user_id == actor.id)
+    def _transition_tx() -> tuple[OrderStatus, str | None]:
+        stmt = (
+            select(Order)
+            .where(Order.id == order_id)
+            .options(selectinload(Order.restaurant))
         )
-        # If the order already has an assigned rider, strictly enforce ownership (403).
-        if order.assigned_rider_id is not None and (
-            assigned_rider_profile is None
-            or order.assigned_rider_id != assigned_rider_profile.id
-        ):
-            raise ForbiddenError("Only the rider assigned to this order can update its status.")
+        if is_postgresql(db):
+            stmt = stmt.with_for_update()
 
-        if not can_rider_transition(current_status, target_status):
-            raise ConflictError(
-                f"Invalid rider status transition from '{current_status.value}' to '{target_status.value}'."
+        order = db.scalar(stmt.execution_options(populate_existing=True))
+        if order is None:
+            raise NotFoundError("Order not found.")
+
+        current_status = order.order_status
+        assigned_rider_profile: RiderProfile | None = None
+
+        if actor.role == UserRole.RIDER:
+            assigned_rider_profile = db.scalar(
+                select(RiderProfile).where(RiderProfile.user_id == actor.id)
             )
+            if order.assigned_rider_id is not None and (
+                assigned_rider_profile is None
+                or order.assigned_rider_id != assigned_rider_profile.id
+            ):
+                raise ForbiddenError("Only the rider assigned to this order can update its status.")
 
-        if order.assigned_rider_id is None or assigned_rider_profile is None:
-            raise ConflictError("Order must be assigned to a rider before pickup or delivery.")
-    else:
-        if actor.role == UserRole.RESTAURANT:
-            if order.restaurant.owner_user_id != actor.id:
-                raise NotFoundError("Order not found.")
-            if target_status in RIDER_FULFILLMENT_STATUSES:
-                raise ForbiddenError(
-                    "Restaurants cannot perform rider pickup or delivery transitions."
+            if not can_rider_transition(current_status, target_status):
+                raise ConflictError(
+                    f"Invalid rider status transition from '{current_status.value}' to '{target_status.value}'."
                 )
 
-        if not can_transition(current_status, target_status):
-            raise ConflictError(
-                f"Invalid order status transition from '{current_status.value}' to '{target_status.value}'."
-            )
+            if order.assigned_rider_id is None or assigned_rider_profile is None:
+                raise ConflictError("Order must be assigned to a rider before pickup or delivery.")
 
-    # Mandatory challenge rule: only accept/confirm an order after payment succeeds.
-    if target_status == OrderStatus.CONFIRMED:
-        paid = db.scalar(
-            select(Payment.id).where(
-                Payment.order_id == order.id,
-                Payment.payment_status == PaymentStatus.SUCCESSFUL,
+            # Step 3 of canonical lock order: Order -> DispatchOffer -> RiderProfile.
+            rider_stmt = select(RiderProfile).where(RiderProfile.id == assigned_rider_profile.id)
+            if is_postgresql(db):
+                rider_stmt = rider_stmt.with_for_update()
+            assigned_rider_profile = db.scalar(
+                rider_stmt.execution_options(populate_existing=True)
             )
+        else:
+            if actor.role == UserRole.RESTAURANT:
+                if order.restaurant.owner_user_id != actor.id:
+                    raise NotFoundError("Order not found.")
+                if target_status in RIDER_FULFILLMENT_STATUSES:
+                    raise ForbiddenError(
+                        "Restaurants cannot perform rider pickup or delivery transitions."
+                    )
+
+            if not can_transition(current_status, target_status):
+                raise ConflictError(
+                    f"Invalid order status transition from '{current_status.value}' to '{target_status.value}'."
+                )
+
+        # Mandatory challenge rule: only accept/confirm an order after payment succeeds.
+        if target_status == OrderStatus.CONFIRMED:
+            paid = db.scalar(
+                select(Payment.id).where(
+                    Payment.order_id == order.id,
+                    Payment.payment_status == PaymentStatus.SUCCESSFUL,
+                )
+            )
+            if paid is None:
+                raise ConflictError(
+                    "Order cannot be accepted/confirmed until payment succeeds."
+                )
+
+        now = utc_now()
+        update_conditions = [
+            Order.id == order.id,
+            Order.order_status == current_status,
+        ]
+        if actor.role == UserRole.RIDER and assigned_rider_profile is not None:
+            update_conditions.append(Order.assigned_rider_id == assigned_rider_profile.id)
+
+        result = db.execute(
+            update(Order)
+            .where(*update_conditions)
+            .values(order_status=target_status, updated_at=now)
+            .execution_options(synchronize_session="fetch")
         )
-        if paid is None:
+        if result.rowcount != 1:
+            db.rollback()
             raise ConflictError(
-                "Order cannot be accepted/confirmed until payment succeeds."
+                "Order status was modified concurrently. Please refresh and retry."
             )
 
-    now = utc_now()
-    # Conditional atomic UPDATE protects against concurrent conflicting or repeated status updates
-    # on both PostgreSQL and SQLite dialects.
-    update_conditions = [
-        Order.id == order.id,
-        Order.order_status == current_status,
-    ]
-    if actor.role == UserRole.RIDER and assigned_rider_profile is not None:
-        update_conditions.append(Order.assigned_rider_id == assigned_rider_profile.id)
+        # When cancelling, cancel any pending DispatchOffers atomically (Order -> DispatchOffer).
+        if target_status == OrderStatus.CANCELLED:
+            pending_stmt = (
+                select(DispatchOffer)
+                .where(
+                    DispatchOffer.order_id == order.id,
+                    DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+                )
+                .order_by(DispatchOffer.id.asc())
+            )
+            if is_postgresql(db):
+                pending_stmt = pending_stmt.with_for_update()
+            for pending_offer in db.scalars(
+                pending_stmt.execution_options(populate_existing=True)
+            ).all():
+                pending_offer.offer_status = DispatchOfferStatus.CANCELLED
 
-    result = db.execute(
-        update(Order)
-        .where(*update_conditions)
-        .values(order_status=target_status, updated_at=now)
-    )
-    if result.rowcount != 1:
-        db.rollback()
-        raise ConflictError(
-            "Order status was modified concurrently. Please refresh and retry."
-        )
-
-    # Release rider capacity cleanly when an order reaches DELIVERED.
-    if (
-        actor.role == UserRole.RIDER
-        and assigned_rider_profile is not None
-        and target_status == OrderStatus.DELIVERED
-    ):
-        new_active_count = max(0, int(assigned_rider_profile.current_active_order_count) - 1)
-        rider_values: dict[str, object] = {
-            "current_active_order_count": new_active_count,
-            "updated_at": now,
-        }
+        # Release rider capacity cleanly when an order reaches DELIVERED (locked RiderProfile).
         if (
-            new_active_count == 0
-            and assigned_rider_profile.availability_status == RiderAvailability.BUSY
+            actor.role == UserRole.RIDER
+            and assigned_rider_profile is not None
+            and target_status == OrderStatus.DELIVERED
         ):
-            rider_values["availability_status"] = RiderAvailability.AVAILABLE
-        db.execute(
-            update(RiderProfile)
-            .where(
-                RiderProfile.id == assigned_rider_profile.id,
-                RiderProfile.current_active_order_count
-                == assigned_rider_profile.current_active_order_count,
+            new_active_count = max(0, int(assigned_rider_profile.current_active_order_count) - 1)
+            rider_values: dict[str, object] = {
+                "current_active_order_count": new_active_count,
+                "updated_at": now,
+            }
+            if (
+                new_active_count < int(assigned_rider_profile.max_order_capacity)
+                and assigned_rider_profile.availability_status == RiderAvailability.BUSY
+            ):
+                rider_values["availability_status"] = RiderAvailability.AVAILABLE
+            db.execute(
+                update(RiderProfile)
+                .where(
+                    RiderProfile.id == assigned_rider_profile.id,
+                    RiderProfile.current_active_order_count
+                    == assigned_rider_profile.current_active_order_count,
+                )
+                .values(**rider_values)
+                .execution_options(synchronize_session="fetch")
             )
-            .values(**rider_values)
-        )
 
-    history_entry = OrderStatusHistory(
-        order_id=order.id,
-        previous_status=current_status,
-        new_status=target_status,
-        changed_by_user_id=actor.id,
-        created_at=now,
+        history_entry = OrderStatusHistory(
+            order_id=order.id,
+            previous_status=current_status,
+            new_status=target_status,
+            changed_by_user_id=actor.id,
+            created_at=now,
+        )
+        db.add(history_entry)
+
+        outbox_event_id: str | None = None
+        if target_status == OrderStatus.READY_FOR_PICKUP:
+            outbox_row = enqueue_outbox_event(
+                db,
+                event_type="order_ready",
+                aggregate_id=order.id,
+                now=now,
+            )
+            outbox_event_id = outbox_row.event_id
+
+        db.commit()
+        return current_status, outbox_event_id
+
+    current_status, outbox_event_id = run_with_tx_retry(
+        db, _transition_tx, operation_name="transition_order_status"
     )
-    db.add(history_entry)
-
-    # Transactional outbox: when transitioning to READY_FOR_PICKUP, record the
-    # `order_ready` event atomically inside the SAME PostgreSQL transaction so a
-    # Redis outage can never lose the dispatch job.
-    outbox_event_id: str | None = None
-    if target_status == OrderStatus.READY_FOR_PICKUP:
-        outbox_row = enqueue_outbox_event(
-            db,
-            event_type="order_ready",
-            aggregate_id=order.id,
-            now=now,
-        )
-        outbox_event_id = outbox_row.event_id
-
-    db.commit()
 
     logger.info(
         "Order status updated",
         extra={
-            "order_id": str(order.id),
+            "order_id": str(order_id),
             "previous_status": current_status.value,
             "new_status": target_status.value,
             "external_status": to_external_status(target_status).value,

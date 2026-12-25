@@ -382,4 +382,45 @@ Only `pending -> confirmed|cancelled`, `confirmed -> preparing|cancelled`, and `
   - `GET /api/riders/{rider_id}/offers` → `{ "offers": [{ "offer_id", "order_id", "external_order_status", ... }] }` (no customer PII)
   - `POST /api/riders/{rider_id}/offers/{offer_id}/accept` → conditionally updates offer (`accepted`), order (`assigned`), rider (`busy`, active count +1), and `OrderStatusHistory` in one transaction.
   - `POST /api/riders/{rider_id}/offers/{offer_id}/reject` → marks offer `rejected` (or `expired` once only via `rowcount == 1`) and records the outbox redispatch event atomically.
-- **Part 8 Concurrency Boundary:** Part 7 uses single-transaction conditional `UPDATE` checks and outbox `SKIP LOCKED` claiming, but does **not** yet implement full multi-worker row-level locking across concurrent offer accept/expiry races or stress testing. Those belong to **Part 8**.
+- **Canonical Locking Strategy & Deadlock Prevention (Part 8):** See section below.
+
+---
+
+## Concurrency Safety, Locking & Multi-Worker Dispatch (Part 8)
+
+### Discovered Race Conditions Addressed
+1. **Unprotected offer acceptance:** `accept_rider_offer()` previously relied on unlocked reads and stale `RiderProfile` snapshots without checking `User.account_status` inside the transaction.
+2. **Capacity-2 bug:** Previously, `accept_rider_offer()` unconditionally marked a rider `BUSY` after accepting a single order even when `max_order_capacity == 2`.
+3. **Missing DB guard against duplicate active offers:** Multiple workers losing Redis dedup markers could simultaneously insert two `pending` offers for the same order.
+4. **Redis I/O and unlocked `Order` in `process_dispatch_job()`:** Offers were previously inserted without re-locking `Order` and `RiderProfile` after calling Redis GEO.
+5. **Offer acceptance vs. expiration vs. cancellation races:** Without consistent row locks across `accept_rider_offer()`, `expire_overdue_offers()`, `reject_rider_offer()`, and `transition_order_status()`, concurrent operations could deadlock or leave a cancelled order with pending offers.
+6. **Unlocked rider decrement on `delivered` and stale sweeper interference:** `detect_and_mark_stale_riders()` could flip a capacity-2 rider carrying 1 active order to `offline`.
+
+### Canonical PostgreSQL Lock Acquisition Order
+Every critical transaction acquires `SELECT ... FOR UPDATE` row locks (with `populate_existing=True` so ORM reads always reflect post-lock DB state) in a strict total order:
+
+1. **`Order`**
+2. **`DispatchOffer`** (ordered by `id ASC` when locking multiple)
+3. **`RiderProfile`**
+
+| Operation | Lock Order | Notes |
+|---|---|---|
+| `process_dispatch_job()` | Phase 1: `Order → DispatchOffer`; Phase 2: *no locks* (Redis GEO); Phase 3: `Order → DispatchOffer → RiderProfile` | Zero Redis/network I/O under DB locks; `IntegrityError` fallback on partial unique index |
+| `accept_rider_offer()` | `Order → DispatchOffer → RiderProfile` | Re-verifies account active, `AVAILABLE`, capacity, expiry, and eligibility; conditional `UPDATE`s as defense-in-depth |
+| `reject_rider_offer()` | `Order → DispatchOffer` | Creates `offer_rejected` (or `offer_expired` once) outbox row atomically |
+| `expire_overdue_offers()` | `Order → DispatchOffer` (sorted by `order_id, id`) | Cannot overwrite an already-accepted offer |
+| `transition_order_status()` | `Order → DispatchOffer` (cancel) / `Order → RiderProfile` (deliver) | Cancelling cancels all `pending` offers atomically; delivering decrements count safely |
+
+### Database Constraints (Migration `0003_part8_concurrency_indexes`)
+- `uq_dispatch_offers_one_pending_per_order`: partial unique index on `dispatch_offers (order_id) WHERE offer_status = 'pending'`.
+- `uq_dispatch_offers_one_accepted_per_order`: partial unique index on `dispatch_offers (order_id) WHERE offer_status = 'accepted'`.
+- Existing `rider_profiles` check constraints (`max_capacity_positive`, `active_orders_non_negative`, `active_orders_within_capacity`) remain active.
+
+### Deadlock & Serialization Retries (`app/database/tx.py`)
+- `run_with_tx_retry()` retries pure single-transaction DB callables up to 2 times after rollback on PostgreSQL SQLSTATE `40P01` (`deadlock_detected`) and `40001` (`serialization_failure`).
+- Non-retryable exceptions are never swallowed, and Redis/network side effects always execute **outside** retried DB transactions.
+
+### Rider Capacity Protection
+- On accept: `new_count = current_active_order_count + 1`; rider becomes `BUSY` when `new_count >= max_order_capacity`, otherwise stays `AVAILABLE` (supports `capacity >= 2`).
+- On deliver: `new_count = max(0, current_active_order_count - 1)`; rider returns to `AVAILABLE` when `BUSY` and `new_count < max_order_capacity`.
+- `detect_and_mark_stale_riders()` only marks `AVAILABLE` riders `OFFLINE` when `current_active_order_count == 0`.

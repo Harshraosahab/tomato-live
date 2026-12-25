@@ -236,7 +236,10 @@ async def _run_main() -> None:
         logger.info("Shutdown signal received for dispatch worker")
         loop.call_soon_threadsafe(stop_event.set)
 
-    for sig in (signal.SIGINT, signal.SIGTERM):
+    handled_signals: list[int] = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGBREAK"):
+        handled_signals.append(signal.SIGBREAK)
+    for sig in handled_signals:
         try:
             signal.signal(sig, _request_stop)
         except (ValueError, OSError):

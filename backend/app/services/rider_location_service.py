@@ -514,10 +514,11 @@ def detect_and_mark_stale_riders(
         if mid not in all_last_seen:
             stale_ids.add(mid)
 
-    # Inspect DB riders currently marked AVAILABLE in case Redis restarted or lost keys.
+    # Inspect DB riders currently marked AVAILABLE with no active orders in case Redis restarted.
     available_riders = db.scalars(
         select(RiderProfile).where(
-            RiderProfile.availability_status == RiderAvailability.AVAILABLE
+            RiderProfile.availability_status == RiderAvailability.AVAILABLE,
+            RiderProfile.current_active_order_count == 0,
         )
     ).all()
 

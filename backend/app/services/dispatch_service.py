@@ -8,11 +8,13 @@ from typing import Any
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import case, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.config.settings import Settings
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.logging import get_logger
+from app.database.tx import is_postgresql, run_with_tx_retry
 from app.models.dispatch import DispatchOffer
 from app.models.enums import (
     AccountStatus,
@@ -50,7 +52,11 @@ def _is_event_processed(redis: Redis | None, event_id: str | None) -> bool:
         return False
     try:
         return bool(redis.get(_event_dedup_key(event_id)))
-    except (RedisError, AttributeError):
+    except (RedisError, AttributeError) as exc:
+        logger.warning(
+            "Unable to read dispatch event dedup marker from Redis",
+            extra={"event_id": event_id, "error_type": type(exc).__name__},
+        )
         return False
 
 
@@ -194,6 +200,67 @@ def select_next_eligible_rider(
     return None
 
 
+def _lock_order(db: Session, order_id: uuid.UUID, *, with_restaurant: bool = False) -> Order | None:
+    """Lock an Order row (step 1 of canonical lock order: Order -> DispatchOffer -> RiderProfile)."""
+    stmt = select(Order).where(Order.id == order_id)
+    if with_restaurant:
+        stmt = stmt.options(selectinload(Order.restaurant))
+    if is_postgresql(db):
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt.execution_options(populate_existing=True))
+
+
+def _lock_offer(db: Session, offer_id: uuid.UUID) -> DispatchOffer | None:
+    """Lock a DispatchOffer row (step 2 of canonical lock order: Order -> DispatchOffer -> RiderProfile)."""
+    stmt = select(DispatchOffer).where(DispatchOffer.id == offer_id)
+    if is_postgresql(db):
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt.execution_options(populate_existing=True))
+
+
+def _lock_rider(db: Session, rider_id: uuid.UUID) -> RiderProfile | None:
+    """Lock a RiderProfile row (step 3 of canonical lock order: Order -> DispatchOffer -> RiderProfile)."""
+    stmt = (
+        select(RiderProfile)
+        .where(RiderProfile.id == rider_id)
+        .options(selectinload(RiderProfile.user))
+    )
+    if is_postgresql(db):
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt.execution_options(populate_existing=True))
+
+
+def _ordered_candidate_ids(
+    redis: Redis,
+    *,
+    restaurant_lat: float,
+    restaurant_lng: float,
+    settings: Settings,
+    now_dt: datetime,
+) -> list[tuple[uuid.UUID, float]]:
+    """Query Part 6 Redis GEO outside any DB lock and return nearest-first (rider_id, distance_km)."""
+    nearby = find_nearby_riders(
+        redis,
+        lat=restaurant_lat,
+        lng=restaurant_lng,
+        radius_km=settings.dispatch_search_radius_km,
+        count=settings.dispatch_max_candidates,
+        include_stale=False,
+        settings=settings,
+        now=now_dt,
+    )
+    candidates: list[tuple[uuid.UUID, float]] = []
+    for entry in nearby:
+        if entry.is_stale:
+            continue
+        try:
+            rid = uuid.UUID(entry.rider_id)
+        except (TypeError, ValueError):
+            continue
+        candidates.append((rid, entry.distance_km))
+    return candidates
+
+
 def process_dispatch_job(
     db: Session,
     redis: Redis,
@@ -202,7 +269,15 @@ def process_dispatch_job(
     settings: Settings,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Consume a single dispatch job idempotently and create at most one pending 30s offer."""
+    """Consume a dispatch job safely across multiple workers with NO Redis I/O under DB locks.
+
+    Three-phase pattern:
+    1. Short locked tx: verify eligibility, expire overdue pending offers, read restaurant coords.
+    2. Unlocked Redis GEO lookup (`find_nearby_riders`).
+    3. Short locked tx (Order -> DispatchOffer -> RiderProfile): re-verify eligibility, no
+       active pending offer, and lock the first still-eligible candidate before inserting.
+    Partial unique index `uq_dispatch_offers_one_pending_per_order` provides the DB backstop.
+    """
     now_dt = _resolve_now(now)
     event_id = job.get("event_id") or None
     raw_order_id = job.get("order_id", "")
@@ -223,112 +298,235 @@ def process_dispatch_job(
         )
         return {"outcome": "invalid_payload", "order_id": raw_order_id}
 
-    order = db.scalar(
-        select(Order)
-        .where(Order.id == order_id)
-        .options(selectinload(Order.restaurant), selectinload(Order.payments))
-    )
-    if order is None:
-        logger.warning(
-            "Dispatch job references missing order",
-            extra={"order_id": str(order_id), "event_id": event_id},
-        )
-        _mark_event_processed(redis, event_id, settings)
-        return {"outcome": "order_not_found", "order_id": str(order_id)}
+    # --- Phase 1: short locked check & overdue offer cleanup (released before Redis) ---
+    def _phase1() -> tuple[str, dict[str, Any]]:
+        order = _lock_order(db, order_id, with_restaurant=True)
+        if order is None:
+            db.commit()
+            return "order_not_found", {"outcome": "order_not_found", "order_id": str(order_id)}
 
-    eligible, reason = _is_order_dispatch_eligible(db, order)
-    if not eligible:
-        logger.info(
-            "Skipping dispatch for ineligible order",
-            extra={
+        eligible, reason = _is_order_dispatch_eligible(db, order)
+        if not eligible:
+            db.commit()
+            return "ineligible_order", {
+                "outcome": "ineligible_order",
                 "order_id": str(order_id),
                 "reason": reason,
-                "event_id": event_id,
-            },
-        )
-        _mark_event_processed(redis, event_id, settings)
-        return {"outcome": "ineligible_order", "order_id": str(order_id), "reason": reason}
-
-    # Expire any overdue pending offer on this order before deciding next candidate.
-    existing_pending = db.scalars(
-        select(DispatchOffer).where(
-            DispatchOffer.order_id == order.id,
-            DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
-        )
-    ).all()
-    expired_any = False
-    for pending in existing_pending:
-        if _as_utc(pending.expires_at) <= now_dt:
-            db.execute(
-                update(DispatchOffer)
-                .where(
-                    DispatchOffer.id == pending.id,
-                    DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
-                )
-                .values(offer_status=DispatchOfferStatus.EXPIRED)
-            )
-            expired_any = True
-        else:
-            _mark_event_processed(redis, event_id, settings)
-            return {
-                "outcome": "offer_already_pending",
-                "order_id": str(order.id),
-                "offer_id": str(pending.id),
-                "rider_id": str(pending.rider_id),
             }
-    if expired_any:
-        db.commit()
 
-    selected = select_next_eligible_rider(
-        db, redis, order=order, settings=settings, now=now_dt
+        pending_stmt = (
+            select(DispatchOffer)
+            .where(
+                DispatchOffer.order_id == order.id,
+                DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+            )
+            .order_by(DispatchOffer.id.asc())
+        )
+        if is_postgresql(db):
+            pending_stmt = pending_stmt.with_for_update()
+        existing_pending = db.scalars(pending_stmt.execution_options(populate_existing=True)).all()
+        for pending in existing_pending:
+            if _as_utc(pending.expires_at) <= now_dt:
+                pending.offer_status = DispatchOfferStatus.EXPIRED
+            else:
+                db.commit()
+                return "offer_already_pending", {
+                    "outcome": "offer_already_pending",
+                    "order_id": str(order.id),
+                    "offer_id": str(pending.id),
+                    "rider_id": str(pending.rider_id),
+                }
+
+        if order.restaurant is None:
+            db.commit()
+            return "no_eligible_rider", {"outcome": "no_eligible_rider", "order_id": str(order.id)}
+
+        rest_lat = float(order.restaurant.latitude)
+        rest_lng = float(order.restaurant.longitude)
+        db.commit()
+        return "ready", {"lat": rest_lat, "lng": rest_lng}
+
+    phase1_status, phase1_data = run_with_tx_retry(
+        db, _phase1, operation_name="dispatch_phase1"
     )
-    if selected is None:
-        # Order explicitly remains READY_FOR_PICKUP (dispatch-pending); never falsely assigned.
+    if phase1_status != "ready":
+        if phase1_status == "order_not_found":
+            logger.warning(
+                "Dispatch job references missing order",
+                extra={"order_id": str(order_id), "event_id": event_id},
+            )
+        elif phase1_status == "ineligible_order":
+            logger.info(
+                "Skipping dispatch for ineligible order",
+                extra={
+                    "order_id": str(order_id),
+                    "reason": phase1_data.get("reason"),
+                    "event_id": event_id,
+                },
+            )
+        _mark_event_processed(redis, event_id, settings)
+        return phase1_data
+
+    # --- Phase 2: unlocked Redis GEO candidate search ---
+    candidates = _ordered_candidate_ids(
+        redis,
+        restaurant_lat=phase1_data["lat"],
+        restaurant_lng=phase1_data["lng"],
+        settings=settings,
+        now_dt=now_dt,
+    )
+    if not candidates:
         logger.warning(
             "No eligible rider found for order; order remains ready_for_pickup pending dispatch",
             extra={
-                "order_id": str(order.id),
+                "order_id": str(order_id),
                 "event_id": event_id,
                 "radius_km": settings.dispatch_search_radius_km,
             },
         )
         _mark_event_processed(redis, event_id, settings)
-        return {"outcome": "no_eligible_rider", "order_id": str(order.id)}
+        return {"outcome": "no_eligible_rider", "order_id": str(order_id)}
 
-    rider_profile, distance_km = selected
-    expires_at = now_dt + timedelta(seconds=settings.dispatch_offer_expiry_seconds)
-    offer = DispatchOffer(
-        order_id=order.id,
-        rider_id=rider_profile.id,
-        offer_status=DispatchOfferStatus.PENDING,
-        created_at=now_dt,
-        expires_at=expires_at,
-        accepted_at=None,
-    )
-    db.add(offer)
-    db.commit()
-    db.refresh(offer)
+    # --- Phase 3: short locked assignment of at most one pending offer ---
+    def _phase3() -> dict[str, Any]:
+        order = _lock_order(db, order_id)
+        if order is None:
+            db.commit()
+            return {"outcome": "order_not_found", "order_id": str(order_id)}
+
+        eligible, reason = _is_order_dispatch_eligible(db, order)
+        if not eligible:
+            db.commit()
+            return {
+                "outcome": "ineligible_order",
+                "order_id": str(order_id),
+                "reason": reason,
+            }
+
+        pending_stmt = (
+            select(DispatchOffer)
+            .where(
+                DispatchOffer.order_id == order.id,
+                DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+            )
+            .order_by(DispatchOffer.id.asc())
+        )
+        if is_postgresql(db):
+            pending_stmt = pending_stmt.with_for_update()
+        active_pending = db.scalars(pending_stmt.execution_options(populate_existing=True)).all()
+        for pending in active_pending:
+            if _as_utc(pending.expires_at) <= now_dt:
+                pending.offer_status = DispatchOfferStatus.EXPIRED
+            else:
+                db.commit()
+                return {
+                    "outcome": "offer_already_pending",
+                    "order_id": str(order.id),
+                    "offer_id": str(pending.id),
+                    "rider_id": str(pending.rider_id),
+                }
+
+        excluded_rider_ids = set(
+            db.scalars(
+                select(DispatchOffer.rider_id).where(
+                    DispatchOffer.order_id == order.id,
+                    DispatchOffer.offer_status.in_(
+                        (
+                            DispatchOfferStatus.PENDING,
+                            DispatchOfferStatus.REJECTED,
+                            DispatchOfferStatus.EXPIRED,
+                            DispatchOfferStatus.ACCEPTED,
+                        )
+                    ),
+                )
+            ).all()
+        )
+
+        chosen_profile: RiderProfile | None = None
+        chosen_distance: float | None = None
+        for candidate_id, distance_km in candidates:
+            if candidate_id in excluded_rider_ids:
+                continue
+            profile = _lock_rider(db, candidate_id)
+            if profile is None or profile.user is None:
+                continue
+            if profile.user.account_status != AccountStatus.ACTIVE:
+                continue
+            if profile.availability_status != RiderAvailability.AVAILABLE:
+                continue
+            if profile.current_active_order_count >= profile.max_order_capacity:
+                continue
+            chosen_profile = profile
+            chosen_distance = distance_km
+            break
+
+        if chosen_profile is None:
+            db.commit()
+            return {"outcome": "no_eligible_rider", "order_id": str(order.id)}
+
+        expires_at = now_dt + timedelta(seconds=settings.dispatch_offer_expiry_seconds)
+        offer = DispatchOffer(
+            order_id=order.id,
+            rider_id=chosen_profile.id,
+            offer_status=DispatchOfferStatus.PENDING,
+            created_at=now_dt,
+            expires_at=expires_at,
+            accepted_at=None,
+        )
+        db.add(offer)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            # Partial unique index backstop: another worker created the pending offer first.
+            existing = db.scalar(
+                select(DispatchOffer).where(
+                    DispatchOffer.order_id == order.id,
+                    DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+                )
+            )
+            return {
+                "outcome": "offer_already_pending",
+                "order_id": str(order.id),
+                "offer_id": str(existing.id) if existing else None,
+                "rider_id": str(existing.rider_id) if existing else None,
+            }
+
+        db.refresh(offer)
+        return {
+            "outcome": "offer_created",
+            "order_id": str(order.id),
+            "offer_id": str(offer.id),
+            "rider_id": str(chosen_profile.id),
+            "distance_km": chosen_distance,
+            "expires_at": expires_at.isoformat(),
+        }
+
+    result = run_with_tx_retry(db, _phase3, operation_name="dispatch_phase3")
     _mark_event_processed(redis, event_id, settings)
 
-    logger.info(
-        "Created dispatch offer for rider",
-        extra={
-            "offer_id": str(offer.id),
-            "order_id": str(order.id),
-            "rider_id": str(rider_profile.id),
-            "distance_km": distance_km,
-            "expires_at": expires_at.isoformat(),
-            "event_id": event_id,
-        },
-    )
-    return {
-        "outcome": "offer_created",
-        "order_id": str(order.id),
-        "offer_id": str(offer.id),
-        "rider_id": str(rider_profile.id),
-        "distance_km": distance_km,
-        "expires_at": expires_at.isoformat(),
-    }
+    if result["outcome"] == "offer_created":
+        logger.info(
+            "Created dispatch offer for rider",
+            extra={
+                "offer_id": result["offer_id"],
+                "order_id": result["order_id"],
+                "rider_id": result["rider_id"],
+                "distance_km": result["distance_km"],
+                "expires_at": result["expires_at"],
+                "event_id": event_id,
+            },
+        )
+    elif result["outcome"] == "no_eligible_rider":
+        logger.warning(
+            "No eligible rider found for order; order remains ready_for_pickup pending dispatch",
+            extra={
+                "order_id": str(order_id),
+                "event_id": event_id,
+                "radius_km": settings.dispatch_search_radius_km,
+            },
+        )
+    return result
 
 
 def expire_overdue_offers(
@@ -338,56 +536,63 @@ def expire_overdue_offers(
     settings: Settings,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Expire pending offers past `expires_at` and record `offer_expired` outbox events atomically."""
-    del redis  # Redis publication is now performed reliably by the outbox publisher.
+    """Expire pending offers past `expires_at` using canonical Order -> DispatchOffer locking."""
+    del redis  # Redis publication is performed reliably by the outbox publisher.
     now_dt = _resolve_now(now)
-    overdue = db.scalars(
-        select(DispatchOffer)
+    candidate_pairs = db.execute(
+        select(DispatchOffer.id, DispatchOffer.order_id)
         .where(
             DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
             DispatchOffer.expires_at <= now_dt,
         )
-        .order_by(DispatchOffer.expires_at.asc())
+        .order_by(DispatchOffer.order_id.asc(), DispatchOffer.id.asc())
     ).all()
+    db.commit()
 
     expired_offer_ids: list[str] = []
     reenqueued_order_ids: list[str] = []
     outbox_event_ids: list[str] = []
 
-    for offer in overdue:
-        result = db.execute(
-            update(DispatchOffer)
-            .where(
-                DispatchOffer.id == offer.id,
-                DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
-            )
-            .values(offer_status=DispatchOfferStatus.EXPIRED)
-            .execution_options(synchronize_session="fetch")
-        )
-        if result.rowcount != 1:
-            db.rollback()
-            continue
+    for offer_id, order_id in candidate_pairs:
+        def _expire_one(oid: uuid.UUID = order_id, fid: uuid.UUID = offer_id) -> tuple[bool, str | None]:
+            order = _lock_order(db, oid)
+            offer = _lock_offer(db, fid)
+            if offer is None or offer.offer_status != DispatchOfferStatus.PENDING:
+                db.commit()
+                return False, None
+            if _as_utc(offer.expires_at) > now_dt:
+                db.commit()
+                return False, None
 
-        expired_offer_ids.append(str(offer.id))
-        order = db.get(Order, offer.order_id)
-        if order is not None:
-            eligible, reason = _is_order_dispatch_eligible(db, order)
-            if eligible:
-                outbox_row = enqueue_outbox_event(
-                    db,
-                    event_type="offer_expired",
-                    aggregate_id=order.id,
-                    payload={"trigger_offer_id": str(offer.id)},
-                    now=now_dt,
-                )
-                reenqueued_order_ids.append(str(order.id))
-                outbox_event_ids.append(outbox_row.event_id)
-            else:
-                logger.info(
-                    "Expired offer for order that is no longer eligible; stopping dispatch",
-                    extra={"offer_id": str(offer.id), "order_id": str(order.id), "reason": reason},
-                )
-        db.commit()
+            offer.offer_status = DispatchOfferStatus.EXPIRED
+            outbox_id: str | None = None
+            if order is not None:
+                eligible, reason = _is_order_dispatch_eligible(db, order)
+                if eligible:
+                    outbox_row = enqueue_outbox_event(
+                        db,
+                        event_type="offer_expired",
+                        aggregate_id=order.id,
+                        payload={"trigger_offer_id": str(offer.id)},
+                        now=now_dt,
+                    )
+                    outbox_id = outbox_row.event_id
+                else:
+                    logger.info(
+                        "Expired offer for order that is no longer eligible; stopping dispatch",
+                        extra={"offer_id": str(offer.id), "order_id": str(order.id), "reason": reason},
+                    )
+            db.commit()
+            return True, outbox_id
+
+        did_expire, outbox_id = run_with_tx_retry(
+            db, _expire_one, operation_name="expire_overdue_offer"
+        )
+        if did_expire:
+            expired_offer_ids.append(str(offer_id))
+            if outbox_id is not None:
+                reenqueued_order_ids.append(str(order_id))
+                outbox_event_ids.append(outbox_id)
 
     return {
         "checked_at": now_dt.isoformat(),
@@ -476,139 +681,169 @@ def accept_rider_offer(
     offer_id: uuid.UUID,
     now: datetime | None = None,
 ) -> OfferActionResponse:
-    """Accept a pending dispatch offer for the owning rider using conditional checks.
+    """Concurrency-safe offer acceptance using canonical PostgreSQL row locks.
 
-    Part 8 boundary: this uses single-transaction conditional UPDATEs to prevent
-    obviously invalid state transitions; deeper multi-worker row-locking and
-    race-condition stress hardening are reserved for Part 8.
+    Lock acquisition order: Order -> DispatchOffer -> RiderProfile.
+    All reads after locking use `populate_existing=True` so PostgreSQL is the sole
+    authoritative source of truth (zero reliance on Redis locks).
     """
     now_dt = _resolve_now(now)
-    offer = db.scalar(
-        select(DispatchOffer)
-        .where(DispatchOffer.id == offer_id)
-        .options(selectinload(DispatchOffer.order))
-    )
-    if offer is None or offer.rider_id != rider_profile.id:
+    rider_profile_id = rider_profile.id
+
+    # Quick unlocked lookup to verify existence/ownership and obtain order_id for canonical lock order.
+    preview = db.execute(
+        select(DispatchOffer.order_id, DispatchOffer.rider_id).where(DispatchOffer.id == offer_id)
+    ).first()
+    if preview is None or preview.rider_id != rider_profile_id:
         raise NotFoundError("Dispatch offer not found.")
+    order_id: uuid.UUID = preview.order_id
 
-    if offer.offer_status != DispatchOfferStatus.PENDING:
-        raise ConflictError(
-            f"Offer cannot be accepted in status '{offer.offer_status.value}'."
+    def _accept_tx() -> tuple[str, Any]:
+        order = _lock_order(db, order_id)
+        offer = _lock_offer(db, offer_id)
+        if offer is None or offer.rider_id != rider_profile_id:
+            db.rollback()
+            raise NotFoundError("Dispatch offer not found.")
+
+        if offer.offer_status != DispatchOfferStatus.PENDING:
+            db.commit()
+            return "conflict", f"Offer cannot be accepted in status '{offer.offer_status.value}'."
+
+        if _as_utc(offer.expires_at) <= now_dt:
+            offer.offer_status = DispatchOfferStatus.EXPIRED
+            if order is not None and _is_order_dispatch_eligible(db, order)[0]:
+                enqueue_outbox_event(
+                    db,
+                    event_type="offer_expired",
+                    aggregate_id=order.id,
+                    payload={"trigger_offer_id": str(offer.id)},
+                    now=now_dt,
+                )
+            db.commit()
+            return "conflict", "Offer has expired and cannot be accepted."
+
+        if order is None:
+            db.commit()
+            return "conflict", "Associated order is no longer available."
+
+        eligible, reason = _is_order_dispatch_eligible(db, order)
+        if not eligible:
+            offer.offer_status = DispatchOfferStatus.CANCELLED
+            db.commit()
+            return "conflict", f"Order is no longer eligible for dispatch ({reason})."
+
+        locked_rider = _lock_rider(db, rider_profile_id)
+        if locked_rider is None or locked_rider.user is None:
+            db.rollback()
+            return "conflict", "Rider profile is unavailable."
+        if locked_rider.user.account_status != AccountStatus.ACTIVE:
+            db.rollback()
+            return "conflict", "Rider account must be ACTIVE to accept an offer."
+        if locked_rider.availability_status != RiderAvailability.AVAILABLE:
+            db.rollback()
+            return "conflict", "You must be AVAILABLE to accept a delivery offer."
+        if locked_rider.current_active_order_count >= locked_rider.max_order_capacity:
+            db.rollback()
+            return "conflict", "You are already at maximum active order capacity."
+
+        new_active_count = int(locked_rider.current_active_order_count) + 1
+        new_availability = (
+            RiderAvailability.BUSY
+            if new_active_count >= int(locked_rider.max_order_capacity)
+            else RiderAvailability.AVAILABLE
         )
 
-    expires_at = _as_utc(offer.expires_at)
-    if expires_at <= now_dt:
-        db.execute(
+        # Conditional updates act as defense-in-depth alongside FOR UPDATE locks.
+        offer_res = db.execute(
             update(DispatchOffer)
             .where(
                 DispatchOffer.id == offer.id,
                 DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+                DispatchOffer.expires_at > now_dt,
             )
-            .values(offer_status=DispatchOfferStatus.EXPIRED)
+            .values(offer_status=DispatchOfferStatus.ACCEPTED, accepted_at=now_dt)
+            .execution_options(synchronize_session="fetch")
         )
-        db.commit()
-        raise ConflictError("Offer has expired and cannot be accepted.")
+        if offer_res.rowcount != 1:
+            db.rollback()
+            return "conflict", "Offer could not be accepted because it changed or expired."
 
-    order = offer.order
-    if order is None:
-        raise ConflictError("Associated order is no longer available.")
-
-    eligible, reason = _is_order_dispatch_eligible(db, order)
-    if not eligible:
-        db.execute(
-            update(DispatchOffer)
+        order_res = db.execute(
+            update(Order)
             .where(
-                DispatchOffer.id == offer.id,
-                DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+                Order.id == order.id,
+                Order.order_status == OrderStatus.READY_FOR_PICKUP,
+                Order.assigned_rider_id.is_(None),
             )
-            .values(offer_status=DispatchOfferStatus.CANCELLED)
+            .values(
+                order_status=OrderStatus.ASSIGNED,
+                assigned_rider_id=locked_rider.id,
+                updated_at=now_dt,
+            )
+            .execution_options(synchronize_session="fetch")
         )
-        db.commit()
-        raise ConflictError(f"Order is no longer eligible for dispatch ({reason}).")
+        if order_res.rowcount != 1:
+            db.rollback()
+            return "conflict", "Order is no longer available for assignment."
 
-    if rider_profile.availability_status != RiderAvailability.AVAILABLE:
-        raise ConflictError("You must be AVAILABLE to accept a delivery offer.")
-    if rider_profile.current_active_order_count >= rider_profile.max_order_capacity:
-        raise ConflictError("You are already at maximum active order capacity.")
+        rider_res = db.execute(
+            update(RiderProfile)
+            .where(
+                RiderProfile.id == locked_rider.id,
+                RiderProfile.availability_status == RiderAvailability.AVAILABLE,
+                RiderProfile.current_active_order_count < RiderProfile.max_order_capacity,
+            )
+            .values(
+                availability_status=new_availability,
+                current_active_order_count=new_active_count,
+                updated_at=now_dt,
+            )
+            .execution_options(synchronize_session="fetch")
+        )
+        if rider_res.rowcount != 1:
+            db.rollback()
+            return "conflict", "Rider capacity changed; offer could not be accepted."
 
-    offer_res = db.execute(
-        update(DispatchOffer)
-        .where(
-            DispatchOffer.id == offer.id,
-            DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
-            DispatchOffer.expires_at > now_dt,
+        db.add(
+            OrderStatusHistory(
+                order_id=order.id,
+                previous_status=OrderStatus.READY_FOR_PICKUP,
+                new_status=OrderStatus.ASSIGNED,
+                changed_by_user_id=locked_rider.user_id,
+                created_at=now_dt,
+            )
         )
-        .values(offer_status=DispatchOfferStatus.ACCEPTED, accepted_at=now_dt)
-        .execution_options(synchronize_session="fetch")
-    )
-    if offer_res.rowcount != 1:
-        db.rollback()
-        raise ConflictError("Offer could not be accepted because it changed or expired.")
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return "conflict", "Order already has an accepted offer."
 
-    order_res = db.execute(
-        update(Order)
-        .where(
-            Order.id == order.id,
-            Order.order_status == OrderStatus.READY_FOR_PICKUP,
-            Order.assigned_rider_id.is_(None),
-        )
-        .values(
-            order_status=OrderStatus.ASSIGNED,
-            assigned_rider_id=rider_profile.id,
-            updated_at=now_dt,
-        )
-    )
-    if order_res.rowcount != 1:
-        db.rollback()
-        raise ConflictError("Order is no longer available for assignment.")
-
-    rider_res = db.execute(
-        update(RiderProfile)
-        .where(
-            RiderProfile.id == rider_profile.id,
-            RiderProfile.availability_status == RiderAvailability.AVAILABLE,
-            RiderProfile.current_active_order_count < RiderProfile.max_order_capacity,
-        )
-        .values(
-            availability_status=RiderAvailability.BUSY,
-            current_active_order_count=RiderProfile.current_active_order_count + 1,
-            updated_at=now_dt,
-        )
-    )
-    if rider_res.rowcount != 1:
-        db.rollback()
-        raise ConflictError("Rider availability changed; offer could not be accepted.")
-
-    db.add(
-        OrderStatusHistory(
+        return "accepted", OfferActionResponse(
+            offer_id=offer.id,
             order_id=order.id,
-            previous_status=OrderStatus.READY_FOR_PICKUP,
-            new_status=OrderStatus.ASSIGNED,
-            changed_by_user_id=rider_profile.user_id,
-            created_at=now_dt,
+            rider_id=locked_rider.id,
+            offer_status=DispatchOfferStatus.ACCEPTED,
+            order_status=OrderStatus.ASSIGNED,
+            external_order_status=to_external_status(OrderStatus.ASSIGNED),
+            accepted_at=now_dt,
+            dispatch_reenqueued=False,
+            message="Offer accepted and order assigned to you.",
         )
-    )
-    db.commit()
+
+    outcome, payload = run_with_tx_retry(db, _accept_tx, operation_name="accept_rider_offer")
+    if outcome == "conflict":
+        raise ConflictError(payload)
 
     logger.info(
         "Dispatch offer accepted",
         extra={
-            "offer_id": str(offer.id),
-            "order_id": str(order.id),
-            "rider_id": str(rider_profile.id),
+            "offer_id": str(payload.offer_id),
+            "order_id": str(payload.order_id),
+            "rider_id": str(payload.rider_id),
         },
     )
-    return OfferActionResponse(
-        offer_id=offer.id,
-        order_id=order.id,
-        rider_id=rider_profile.id,
-        offer_status=DispatchOfferStatus.ACCEPTED,
-        order_status=OrderStatus.ASSIGNED,
-        external_order_status=to_external_status(OrderStatus.ASSIGNED),
-        accepted_at=now_dt,
-        dispatch_reenqueued=False,
-        message="Offer accepted and order assigned to you.",
-    )
+    return payload
 
 
 def reject_rider_offer(
@@ -620,93 +855,83 @@ def reject_rider_offer(
     settings: Settings,
     now: datetime | None = None,
 ) -> OfferActionResponse:
-    """Reject a pending offer and record `offer_rejected` outbox event atomically."""
+    """Concurrency-safe offer rejection using canonical Order -> DispatchOffer locking."""
     del redis, settings  # Outbox publisher handles Redis Streams publication reliably.
     now_dt = _resolve_now(now)
-    offer = db.scalar(
-        select(DispatchOffer)
-        .where(DispatchOffer.id == offer_id)
-        .options(selectinload(DispatchOffer.order))
-    )
-    if offer is None or offer.rider_id != rider_profile.id:
+    rider_profile_id = rider_profile.id
+
+    preview = db.execute(
+        select(DispatchOffer.order_id, DispatchOffer.rider_id).where(DispatchOffer.id == offer_id)
+    ).first()
+    if preview is None or preview.rider_id != rider_profile_id:
         raise NotFoundError("Dispatch offer not found.")
+    order_id: uuid.UUID = preview.order_id
 
-    if offer.offer_status != DispatchOfferStatus.PENDING:
-        raise ConflictError(
-            f"Offer cannot be rejected in status '{offer.offer_status.value}'."
-        )
+    def _reject_tx() -> tuple[str, Any]:
+        order = _lock_order(db, order_id)
+        offer = _lock_offer(db, offer_id)
+        if offer is None or offer.rider_id != rider_profile_id:
+            db.rollback()
+            raise NotFoundError("Dispatch offer not found.")
 
-    order = offer.order
-    expires_at = _as_utc(offer.expires_at)
-    if expires_at <= now_dt:
-        res = db.execute(
-            update(DispatchOffer)
-            .where(
-                DispatchOffer.id == offer.id,
-                DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
-            )
-            .values(offer_status=DispatchOfferStatus.EXPIRED)
-            .execution_options(synchronize_session="fetch")
-        )
-        # Only enqueue offer_expired if THIS transaction transitioned the offer from PENDING.
-        if res.rowcount == 1 and order is not None and _is_order_dispatch_eligible(db, order)[0]:
+        if offer.offer_status != DispatchOfferStatus.PENDING:
+            db.commit()
+            return "conflict", f"Offer cannot be rejected in status '{offer.offer_status.value}'."
+
+        if _as_utc(offer.expires_at) <= now_dt:
+            offer.offer_status = DispatchOfferStatus.EXPIRED
+            if order is not None and _is_order_dispatch_eligible(db, order)[0]:
+                enqueue_outbox_event(
+                    db,
+                    event_type="offer_expired",
+                    aggregate_id=order.id,
+                    payload={"trigger_offer_id": str(offer.id)},
+                    now=now_dt,
+                )
+            db.commit()
+            return "conflict", "Offer has already expired."
+
+        offer.offer_status = DispatchOfferStatus.REJECTED
+        reenqueued = False
+        order_status = order.order_status if order is not None else OrderStatus.READY_FOR_PICKUP
+        if order is not None and _is_order_dispatch_eligible(db, order)[0]:
             enqueue_outbox_event(
                 db,
-                event_type="offer_expired",
+                event_type="offer_rejected",
                 aggregate_id=order.id,
                 payload={"trigger_offer_id": str(offer.id)},
                 now=now_dt,
             )
+            reenqueued = True
         db.commit()
-        raise ConflictError("Offer has already expired.")
 
-    res = db.execute(
-        update(DispatchOffer)
-        .where(
-            DispatchOffer.id == offer.id,
-            DispatchOffer.offer_status == DispatchOfferStatus.PENDING,
+        return "rejected", OfferActionResponse(
+            offer_id=offer.id,
+            order_id=order_id,
+            rider_id=rider_profile_id,
+            offer_status=DispatchOfferStatus.REJECTED,
+            order_status=order_status,
+            external_order_status=to_external_status(order_status),
+            accepted_at=None,
+            dispatch_reenqueued=reenqueued,
+            message=(
+                "Offer rejected. Order re-queued for the next eligible rider."
+                if reenqueued
+                else "Offer rejected."
+            ),
         )
-        .values(offer_status=DispatchOfferStatus.REJECTED)
-        .execution_options(synchronize_session="fetch")
-    )
-    if res.rowcount != 1:
-        db.rollback()
-        raise ConflictError("Offer status changed concurrently; please refresh.")
 
-    reenqueued = False
-    order_status = order.order_status if order is not None else OrderStatus.READY_FOR_PICKUP
-    if order is not None and _is_order_dispatch_eligible(db, order)[0]:
-        enqueue_outbox_event(
-            db,
-            event_type="offer_rejected",
-            aggregate_id=order.id,
-            payload={"trigger_offer_id": str(offer.id)},
-            now=now_dt,
-        )
-        reenqueued = True
-    db.commit()
+    outcome, payload = run_with_tx_retry(db, _reject_tx, operation_name="reject_rider_offer")
+    if outcome == "conflict":
+        raise ConflictError(payload)
 
     logger.info(
         "Dispatch offer rejected",
         extra={
-            "offer_id": str(offer.id),
-            "order_id": str(offer.order_id),
-            "rider_id": str(rider_profile.id),
-            "dispatch_reenqueued": reenqueued,
+            "offer_id": str(payload.offer_id),
+            "order_id": str(payload.order_id),
+            "rider_id": str(payload.rider_id),
+            "dispatch_reenqueued": payload.dispatch_reenqueued,
         },
     )
-    return OfferActionResponse(
-        offer_id=offer.id,
-        order_id=offer.order_id,
-        rider_id=rider_profile.id,
-        offer_status=DispatchOfferStatus.REJECTED,
-        order_status=order_status,
-        external_order_status=to_external_status(order_status),
-        accepted_at=None,
-        dispatch_reenqueued=reenqueued,
-        message=(
-            "Offer rejected. Order re-queued for the next eligible rider."
-            if reenqueued
-            else "Offer rejected."
-        ),
-    )
+    return payload
