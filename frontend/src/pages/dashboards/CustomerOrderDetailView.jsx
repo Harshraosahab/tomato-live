@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CreditCard, MapPin, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CreditCard, MapPin, MessageSquare, RefreshCw } from 'lucide-react';
 import { fetchOrderDetail } from '../../services/orderService';
 import {
   fetchOrderPayments,
@@ -152,6 +152,12 @@ export function CustomerOrderDetailView() {
             <Button variant="primary" size="sm">
               <MapPin size={14} aria-hidden="true" />
               Track Live
+            </Button>
+          </Link>
+          <Link to={`/dashboard/customer/support?orderId=${order.id}`}>
+            <Button variant="secondary" size="sm">
+              <MessageSquare size={14} aria-hidden="true" />
+              Ask Support
             </Button>
           </Link>
           <Button variant="secondary" size="sm" onClick={loadOrderAndPayments}>

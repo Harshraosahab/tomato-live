@@ -465,3 +465,24 @@ data: {"id":"1735152000123-0","event_id":"uuid","event_type":"rider_location_upd
 - Leaflet uses `L.divIcon` markers (no Vite PNG asset path issues) and renders only real coordinates from the backend. No fabricated movement or mock rider coordinates.
 - Zero Alembic migrations required for Part 9.
 - Swagger UI (`/docs`) documents the snapshot and SSE endpoints, though interactive SSE streaming is best verified via `curl.exe -N` or the React Live Tracking UI.
+
+---
+
+## AI-Powered Order Support (Part 10)
+
+```mermaid
+flowchart LR
+    UI["SupportChat.jsx\n(React 19 + CSS Modules)"] -->|"POST /api/support/ask\n(JWT Bearer)"| API["support.py Router"]
+    API --> Svc["support_service.py\n(Order Resolution + History)"]
+    Svc --> DB[("PostgreSQL\nsupport_conversations\nsupport_messages")]
+    Svc --> Tools["support_tool_service.py\n(Allowlist + Pydantic Args + Auth)"]
+    Tools --> P9["Part 9 tracking_event_service\n& eta_service"]
+    Tools --> Delay["delay_classification_service.py"]
+    Svc --> AI["ai_provider_service.py\n(OpenAI-compat httpx / Fallback)"]
+```
+
+- **Database Migration (`0004_support_messages`):** Reuses `support_conversations` from Part 2 and adds `support_messages` (`conversation_id` FK ON DELETE CASCADE, `sender_role`, `content`, `order_id`, `delay_category`, `tools_used` JSON, `grounded_in_order_data`, `provider`, `created_at`). Needed because `support_conversations` only stores metadata and cannot persist multi-turn chat history across restarts.
+- **Tool Allowlist & Security:** `execute_support_tool()` enforces an explicit 5-tool allowlist (`get_order_status`, `get_order_tracking`, `get_payment_status`, `get_dispatch_status`, `classify_delivery_delay`), forbids extra arguments (`ConfigDict(extra="forbid")`), and runs `authorize_order_tracking()` inside **every** tool invocation. Never exposes email, phone, full name, password hash, payment secrets/transaction IDs, system prompts, or internal queue secrets.
+- **Order Resolution:** When `order_id` is omitted, auto-selects a single active order, asks a clarification question (`needs_clarification=True`, `candidate_order_ids=[...]`) when multiple active orders exist, or picks the most recent completed order.
+- **Provider Abstraction & Fallback:** Calls `{AI_BASE_URL}/chat/completions` with tool definitions and bounded tool-call rounds (max 3) via `httpx` when `AI_API_KEY` is configured and `AI_PROVIDER != "fallback"`. On missing key, timeout, HTTP error, or malformed output, falls back cleanly to the deterministic data-grounded engine and reports `provider="deterministic_fallback"`.
+- **Delay Classification:** Classifies strictly from verifiable timestamps and state (`PAYMENT_PENDING`, `RESTAURANT_ACCEPTANCE_DELAY`, `PREPARATION_DELAY`, `WAITING_FOR_RIDER`, `RIDER_ASSIGNMENT_DELAY`, `RIDER_PICKUP_DELAY`, `IN_TRANSIT_DELAY`, `LOCATION_UNAVAILABLE`, `NO_DELAY_DETECTED`, `UNKNOWN`). Returns evidence list, confidence score, and `is_approximate=True`.

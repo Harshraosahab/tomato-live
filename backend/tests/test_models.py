@@ -164,6 +164,7 @@ def test_all_13_tables_registered_on_base_metadata() -> None:
         "idempotency_records",
         "webhook_events",
         "support_conversations",
+        "support_messages",
     }
     assert set(Base.metadata.tables.keys()) == expected
 

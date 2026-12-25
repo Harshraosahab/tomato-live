@@ -403,5 +403,38 @@ cd backend
 .\venv\Scripts\python.exe -m pytest tests/test_tracking.py -v
 ```
 
+Implemented in Part 10:
+- **AI-Powered Order Support (`POST /api/support/ask`, `GET /api/support/conversations`, `GET /api/support/conversations/{conversation_id}`):**
+  - JWT-authenticated, role-scoped (`CUSTOMER` own else `404`, `RESTAURANT` own else `404`, `RIDER` assigned else `403`, `ADMIN` platform-wide).
+  - Allowlisted backend tool-calling layer (`app/services/support_tool_service.py`): `get_order_status`, `get_order_tracking` (reusing Part 9 snapshot/ETA), `get_payment_status` (no secrets/tx IDs), `get_dispatch_status`, and `classify_delivery_delay`.
+  - Evidence-based delay classification (`PAYMENT_PENDING`, `RESTAURANT_ACCEPTANCE_DELAY`, `PREPARATION_DELAY`, `WAITING_FOR_RIDER`, `RIDER_ASSIGNMENT_DELAY`, `RIDER_PICKUP_DELAY`, `IN_TRANSIT_DELAY`, `LOCATION_UNAVAILABLE`, `NO_DELAY_DETECTED`, `UNKNOWN`).
+  - Provider-independent AI service (`app/services/ai_provider_service.py`): supports any OpenAI-compatible Chat Completions API via `httpx` when `AI_API_KEY` is configured in `backend/.env`, and cleanly falls back to a deterministic order-data-grounded engine when no key is set or the provider times out/returns invalid output (honestly reporting `provider: "deterministic_fallback"`).
+  - Persists multi-turn chat history in `support_messages` (Alembic migration `0004_support_messages`, linked to existing `support_conversations`).
+- **Frontend AI Support Chat UI (`SupportChat.jsx` + `SupportMessage.jsx` + `SupportInput.jsx`):** Available at `/dashboard/customer/support` (and via **Ask Support** on Order Details) with suggested questions, conversation history sidebar, order selector, structured badges (status, ETA, delay category, grounded indicator, engine/tools used), loading state, retry on failure, and auto-scroll.
+
+### Part 10 Environment Variables (placeholders in `backend/.env.example`)
+- `AI_API_KEY=` *(optional; keep real key exclusively in local `backend/.env`)*
+- `AI_PROVIDER=auto` (`auto`, `openai_compatible`, or `fallback`)
+- `AI_MODEL=gpt-4o-mini`
+- `AI_BASE_URL=https://api.openai.com/v1`
+- `AI_TIMEOUT_SECONDS=10.0`
+- `SUPPORT_MAX_QUESTION_LENGTH=1000`
+- `SUPPORT_MAX_HISTORY_MESSAGES=20`
+- `DELAY_ACCEPTANCE_MINUTES=5`, `DELAY_PREPARATION_MINUTES=25`, `DELAY_RIDER_WAIT_MINUTES=5`, `DELAY_RIDER_PICKUP_MINUTES=15`, `DELAY_IN_TRANSIT_MINUTES=30`
+
+### Manual Part 10 Verification Steps (Windows PowerShell)
+```powershell
+cd backend
+.\venv\Scripts\alembic.exe upgrade head
+.\venv\Scripts\alembic.exe current
+.\venv\Scripts\python.exe -m pytest tests/test_support.py -v
+
+# Ask the support endpoint with a valid JWT:
+curl.exe -X POST http://127.0.0.1:8000/api/support/ask `
+  -H "Authorization: Bearer <TOKEN>" `
+  -H "Content-Type: application/json" `
+  -d '{"question":"Why is my order late?","order_id":"<ORDER_ID>"}'
+```
+
 Not yet implemented (planned for future parts):
-- AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics (Part 10+).
+- Smart order batching, surge-aware dispatch, standalone API rate limiting, SLA priority dispatch, and full admin analytics (Part 11+).

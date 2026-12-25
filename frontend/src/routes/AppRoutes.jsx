@@ -94,6 +94,14 @@ export function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/dashboard/customer/support"
+        element={
+          <ProtectedRoute allowedRoles={['customer']}>
+            <CustomerDashboard section="support" />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Restaurant dashboard routes (UI preview shell in Part 1) */}
       <Route

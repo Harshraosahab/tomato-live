@@ -7,6 +7,7 @@ export const RESTAURANTS_API_BASE_URL = `${API_ORIGIN}/api/restaurants`;
 export const ORDERS_API_BASE_URL = `${API_ORIGIN}/api/orders`;
 export const PAYMENTS_API_BASE_URL = `${API_ORIGIN}/api/payments`;
 export const RIDERS_API_BASE_URL = `${API_ORIGIN}/api/riders`;
+export const SUPPORT_API_BASE_URL = `${API_ORIGIN}/api/support`;
 
 export const ESTIMATED_DELIVERY_FEE = 40;
 

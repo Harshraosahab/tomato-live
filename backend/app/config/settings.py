@@ -182,7 +182,59 @@ class Settings(BaseSettings):
         default="order:tracking:",
         alias="TRACKING_CHANNEL_PREFIX",
     )
+    # Part 10: AI-Powered Order Support
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
+    ai_provider: str = Field(default="auto", alias="AI_PROVIDER")
+    ai_model: str = Field(default="gpt-4o-mini", alias="AI_MODEL")
+    ai_base_url: str = Field(default="https://api.openai.com/v1", alias="AI_BASE_URL")
+    ai_timeout_seconds: float = Field(
+        default=10.0,
+        gt=0.5,
+        le=60.0,
+        alias="AI_TIMEOUT_SECONDS",
+    )
+    support_max_question_length: int = Field(
+        default=1000,
+        ge=50,
+        le=4000,
+        alias="SUPPORT_MAX_QUESTION_LENGTH",
+    )
+    support_max_history_messages: int = Field(
+        default=20,
+        ge=2,
+        le=100,
+        alias="SUPPORT_MAX_HISTORY_MESSAGES",
+    )
+    delay_acceptance_minutes: int = Field(
+        default=5,
+        ge=1,
+        le=120,
+        alias="DELAY_ACCEPTANCE_MINUTES",
+    )
+    delay_preparation_minutes: int = Field(
+        default=25,
+        ge=1,
+        le=180,
+        alias="DELAY_PREPARATION_MINUTES",
+    )
+    delay_rider_wait_minutes: int = Field(
+        default=5,
+        ge=1,
+        le=120,
+        alias="DELAY_RIDER_WAIT_MINUTES",
+    )
+    delay_rider_pickup_minutes: int = Field(
+        default=15,
+        ge=1,
+        le=120,
+        alias="DELAY_RIDER_PICKUP_MINUTES",
+    )
+    delay_in_transit_minutes: int = Field(
+        default=30,
+        ge=1,
+        le=180,
+        alias="DELAY_IN_TRANSIT_MINUTES",
+    )
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 
     # CORS

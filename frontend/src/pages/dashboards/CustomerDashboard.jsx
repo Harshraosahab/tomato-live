@@ -4,6 +4,7 @@ import {
   CreditCard,
   LayoutDashboard,
   MapPin,
+  MessageSquare,
   ShoppingBag,
   ShoppingCart,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import { CustomerCartCheckoutView } from './CustomerCartCheckoutView';
 import { CustomerOrdersView } from './CustomerOrdersView';
 import { CustomerOrderDetailView } from './CustomerOrderDetailView';
 import { OrderTrackingView } from './OrderTrackingView';
+import { CustomerSupportView } from './CustomerSupportView';
 import styles from './DashboardContent.module.css';
 
 const SECTIONS = {
@@ -62,6 +64,10 @@ const SECTIONS = {
     emptyDescription:
       'Payment processing and signed webhook verification are scheduled for Part 5.',
   },
+  support: {
+    title: 'AI Order Support',
+    subtitle: 'Ask questions backed by your real order, payment, dispatch, and ETA data.',
+  },
 };
 
 export function CustomerDashboard({ section = 'overview' }) {
@@ -78,6 +84,7 @@ export function CustomerDashboard({ section = 'overview' }) {
     },
     { label: 'My Orders', to: '/dashboard/customer/orders', icon: ShoppingBag },
     { label: 'Live Tracking', to: '/dashboard/customer/tracking', icon: MapPin },
+    { label: 'AI Support', to: '/dashboard/customer/support', icon: MessageSquare },
     { label: 'Payment History', to: '/dashboard/customer/payments', icon: CreditCard },
   ];
 
@@ -137,6 +144,7 @@ export function CustomerDashboard({ section = 'overview' }) {
       {section === 'orders' && <CustomerOrdersView />}
       {section === 'orderDetail' && <CustomerOrderDetailView />}
       {(section === 'tracking' || section === 'orderTracking') && <OrderTrackingView />}
+      {section === 'support' && <CustomerSupportView />}
 
       {section === 'payments' && (
         <EmptyState

@@ -25,7 +25,7 @@ from app.models.order import Order, OrderItem, OrderStatusHistory
 from app.models.payment import Payment
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.rider import RiderLocation, RiderProfile
-from app.models.support import SupportConversation
+from app.models.support import SupportConversation, SupportMessage
 from app.models.user import User
 from app.models.webhook import WebhookEvent
 
@@ -52,6 +52,7 @@ __all__ = [
     "RiderLocation",
     "RiderProfile",
     "SupportConversation",
+    "SupportMessage",
     "User",
     "UserRole",
     "VehicleType",
