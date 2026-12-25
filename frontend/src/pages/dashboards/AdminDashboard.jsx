@@ -13,6 +13,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useBackendStatus } from '../../hooks/useBackendStatus';
+import { AdminSurgeMonitorView } from './AdminSurgeMonitorView';
 import styles from './DashboardContent.module.css';
 
 const NAV_ITEMS = [
@@ -46,12 +47,9 @@ const SECTIONS = {
       'User registration, JWT authentication, and admin role management will be added in future parts.',
   },
   dispatch: {
-    title: 'Dispatch Monitor',
-    subtitle: 'Observe background queues, surge multipliers, and SLA priorities.',
+    title: 'Dispatch & Surge Monitor',
+    subtitle: 'Live demand-vs-supply zones, surge priority multipliers, and batching status.',
     icon: Shield,
-    emptyTitle: 'Dispatch queues not implemented yet',
-    emptyDescription:
-      'Queue depth, worker retries, and SLA-aware priority metrics will connect once dispatch workers are implemented.',
   },
   analytics: {
     title: 'Operations Analytics',
@@ -161,6 +159,8 @@ export function AdminDashboard({ section = 'overview' }) {
           </div>
         </>
       )}
+
+      {section === 'dispatch' && <AdminSurgeMonitorView />}
 
       {view.emptyTitle && (
         <EmptyState

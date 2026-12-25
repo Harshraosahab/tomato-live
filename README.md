@@ -457,5 +457,29 @@ Implemented in Part 11 (Optional Bonus — disabled by default):
 - `BATCH_MAX_ROUTE_DISTANCE_KM=12.0`
 - `BATCH_MAX_WAIT_SECONDS=120`
 
+Implemented in Part 12 (Optional Bonus — disabled by default):
+- **Surge-Aware Dispatch (`app/services/surge_service.py`, zero DB migrations):**
+  - Adjusts **rider assignment priority only** — never changes customer order totals or delivery fees.
+  - Dynamic grid-cell geographic zones derived from real order pickup coordinates (`SURGE_ZONE_RADIUS_KM`, no hardcoded city boundaries).
+  - Counts unique paid, unassigned `ready_for_pickup` orders inside `SURGE_LOOKBACK_MINUTES` against distinct active riders with fresh GPS (`<= 60s`) and remaining capacity. Handles zero supply safely (no divide-by-zero / `inf`).
+  - Classifications: `INSUFFICIENT_DATA`, `NORMAL`, `MEDIUM`, `HIGH`, `CRITICAL`, with priority multiplier capped at `SURGE_MAX_PRIORITY_MULTIPLIER` and waiting-time aging (`SURGE_MAX_WAIT_SECONDS`) preventing starvation of low-demand orders.
+  - Redis JSON cache (`dispatch:surge:zones`, TTL `SURGE_REFRESH_INTERVAL_SECONDS`) with safe live PostgreSQL fallback on cache outage.
+  - Independently composable with Part 11 smart order batching.
+- **Surge APIs:**
+  - `GET /api/admin/dispatch/surge-zones`, `GET /api/admin/dispatch/surge-zones/{zone_id}`, `GET /api/admin/dispatch/surge-metrics` (`ADMIN` only)
+  - `GET /api/riders/me/dispatch-priority` (`RIDER` only; privacy-safe own-zone summary)
+- **Admin Surge Monitoring UI (`AdminSurgeMonitorView.jsx`):** Mounted at `/dashboard/admin/dispatch` showing live backend zone counts, ratios, classifications, multipliers, freshness, and manual refresh.
+
+### Part 12 Environment Variables (placeholders in `backend/.env.example`)
+- `SURGE_DISPATCH_ENABLED=false`
+- `SURGE_ZONE_RADIUS_KM=3.0`
+- `SURGE_LOOKBACK_MINUTES=15`
+- `SURGE_MIN_ORDERS=3`
+- `SURGE_HIGH_THRESHOLD=2.0`
+- `SURGE_MEDIUM_THRESHOLD=1.3`
+- `SURGE_MAX_PRIORITY_MULTIPLIER=2.0`
+- `SURGE_REFRESH_INTERVAL_SECONDS=30`
+- `SURGE_MAX_WAIT_SECONDS=180`
+
 Not yet implemented (planned for future parts):
-- Surge-aware dispatch, standalone API rate limiting, SLA priority dispatch, and full admin analytics (Part 12+).
+- Standalone API rate limiting, SLA priority dispatch, and full admin analytics (Part 13+).

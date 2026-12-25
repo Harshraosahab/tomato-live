@@ -503,3 +503,20 @@ flowchart LR
   - Phase 1 runs unlocked candidate lookup + Redis GEO; Phase 2 locks `Order (sorted id ASC) → DispatchOffer (sorted id ASC) → RiderProfile` via `run_with_tx_retry()`, updates capacity atomically, cancels lingering pending offers, enqueues atomic `order_tracking` outbox events, and handles `IntegrityError` cleanly; Phase 3 publishes committed tracking events post-commit.
   - `sync_batch_on_order_status_change()` runs inside `transition_order_status()` so cancelling or delivering one order preserves other valid orders in the batch and only marks the batch `COMPLETED` when all active orders finish.
 - **Privacy & Tracking:** `GET /api/batches/{batch_id}` and Part 9 `tracking_snapshot.batch_info` never expose other customers' names, phones, emails, exact addresses, or unrelated order IDs.
+
+---
+
+## Surge-Aware Dispatch (Part 12 — Optional Bonus)
+
+- **Priority Only (No Surge Pricing):** Modifies dispatch queue processing order inside `dispatch_worker.py` (`prioritize_dispatch_jobs()`) strictly outside PostgreSQL locks. Never modifies `Order.total`, `delivery_fee`, or payment records.
+- **Dynamic Grid Zones (`zone_key_for_coords()`):** Groups eligible order pickup coordinates into cells sized by `SURGE_ZONE_RADIUS_KM` (`lat_step = radius_km / 111.0`, `lng_step = radius_km / max(20.0, 111.0 * cos(radians(lat)))`). Zone centers are rounded to 3 decimals for privacy.
+- **Demand & Supply Formulas:**
+  - `demand_count`: unique paid, unassigned `ready_for_pickup` orders updated within `SURGE_LOOKBACK_MINUTES` (excludes cancelled, delivered, unpaid, and assigned).
+  - `available_supply_count`: distinct `ACTIVE` riders with fresh GPS (`<= 60s`) inside `SURGE_ZONE_RADIUS_KM` who are `AVAILABLE` and below `max_order_capacity`.
+  - `ratio = demand_count / available_supply_count` (`None` with `zero_supply=True` when supply is `0`, never dividing by zero).
+- **Classifications & Aging Score:**
+  - `demand_count < SURGE_MIN_ORDERS` → `INSUFFICIENT_DATA` (`mult = 1.0`).
+  - `zero_supply` or `ratio >= max(3.0, high * 1.5)` → `CRITICAL` (`mult = SURGE_MAX_PRIORITY_MULTIPLIER`).
+  - `ratio >= SURGE_HIGH_THRESHOLD` → `HIGH`; `ratio >= SURGE_MEDIUM_THRESHOLD` → `MEDIUM`; else `NORMAL`.
+  - `aging_boost = min(2.0, wait_seconds / SURGE_MAX_WAIT_SECONDS)`; `score = clamp(0.0, 10.0, mult + aging_boost)` so low-demand orders never starve indefinitely.
+- **Redis Cache & Fallback:** Cached under `dispatch:surge:zones` with TTL `SURGE_REFRESH_INTERVAL_SECONDS`; falls back cleanly to live PostgreSQL calculation when Redis is unavailable. Zero Alembic migration required.

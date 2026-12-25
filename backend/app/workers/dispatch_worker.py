@@ -39,6 +39,7 @@ from app.services.dispatch_queue_service import (
     reclaim_pending_jobs,
 )
 from app.services.dispatch_service import expire_overdue_offers, process_dispatch_job
+from app.services.surge_service import prioritize_dispatch_jobs
 
 logger = get_logger(__name__)
 
@@ -117,7 +118,15 @@ def run_dispatch_worker_cycle(
             block_ms=block_ms,
         )
 
-        for message_id, fields in [*reclaimed, *fresh]:
+        ordered_jobs = prioritize_dispatch_jobs(
+            [*reclaimed, *fresh],
+            session_factory=factory,
+            redis=redis,
+            settings=settings,
+            now=now,
+        )
+
+        for message_id, fields in ordered_jobs:
             job_db = factory()
             try:
                 outcome = process_dispatch_job(

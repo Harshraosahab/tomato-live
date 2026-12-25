@@ -262,6 +262,56 @@ class Settings(BaseSettings):
         le=1800,
         alias="BATCH_MAX_WAIT_SECONDS",
     )
+    # Part 12: Surge-Aware Dispatch (priority only; NEVER alters customer pricing)
+    surge_dispatch_enabled: bool = Field(default=False, alias="SURGE_DISPATCH_ENABLED")
+    surge_zone_radius_km: float = Field(
+        default=3.0,
+        gt=0.0,
+        le=50.0,
+        alias="SURGE_ZONE_RADIUS_KM",
+    )
+    surge_lookback_minutes: int = Field(
+        default=15,
+        ge=1,
+        le=240,
+        alias="SURGE_LOOKBACK_MINUTES",
+    )
+    surge_min_orders: int = Field(
+        default=3,
+        ge=1,
+        le=100,
+        alias="SURGE_MIN_ORDERS",
+    )
+    surge_high_threshold: float = Field(
+        default=2.0,
+        gt=1.0,
+        le=20.0,
+        alias="SURGE_HIGH_THRESHOLD",
+    )
+    surge_medium_threshold: float = Field(
+        default=1.3,
+        ge=1.0,
+        le=20.0,
+        alias="SURGE_MEDIUM_THRESHOLD",
+    )
+    surge_max_priority_multiplier: float = Field(
+        default=2.0,
+        ge=1.0,
+        le=5.0,
+        alias="SURGE_MAX_PRIORITY_MULTIPLIER",
+    )
+    surge_refresh_interval_seconds: int = Field(
+        default=30,
+        ge=5,
+        le=600,
+        alias="SURGE_REFRESH_INTERVAL_SECONDS",
+    )
+    surge_max_wait_seconds: int = Field(
+        default=180,
+        ge=10,
+        le=3600,
+        alias="SURGE_MAX_WAIT_SECONDS",
+    )
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 
     # CORS
