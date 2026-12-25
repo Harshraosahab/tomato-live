@@ -299,7 +299,14 @@ Implemented in Part 5:
 
 *Mock/sandbox notice:* No real payment gateway is connected. All browser payments are local sandbox simulations; no real cards are charged.
 
+Implemented in Part 6:
+- Rider GPS ingestion endpoint `POST /api/riders/{rider_id}/location` (rider own-profile only or `ADMIN`) accepting `lat`, `lng`, optional `accuracy`, `heading`, `speed`, storing server UTC timestamp in Redis GEO (`riders:geo`), `riders:last_seen`, `rider:location:<id>`, and PostgreSQL `rider_locations` history.
+- Rider self-service presence endpoints: `GET /api/riders/me` and `PATCH /api/riders/me/availability` (`available` / `offline`).
+- Reusable services: `get_rider_latest_location`, `find_nearby_riders` (Redis `GEOSEARCH` nearest-first, stale-filtered), and restart/multi-worker-safe `detect_and_mark_stale_riders` (60-second threshold).
+- Controlled `HTTP 503` failure when Redis is unavailable (never silently reporting success or diverging from PostgreSQL).
+- Rider dashboard UI with real browser `navigator.geolocation.watchPosition` sharing (~5s throttle), permission state, online/offline and availability badges, last update timestamp, error handling, and automatic cleanup on stop/unmount/logout.
+
 Not yet implemented (planned for future parts):
-- Rider location updates, Redis GEO, background dispatch queues, concurrency-safe rider assignment.
+- Background dispatch queue, dispatch offers, 30s expiry, concurrency-safe rider assignment (Part 7).
 - WebSocket/SSE live tracking and ETA calculation.
 - AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics.

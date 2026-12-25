@@ -1,5 +1,6 @@
 """FastAPI application entrypoint and lifecycle management."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,7 +8,7 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, orders, payments, restaurants
+from app.api import auth, orders, payments, restaurants, riders
 from app.api.dependencies import SettingsDep
 from app.api.v1.router import api_v1_router
 from app.config.settings import Settings, get_settings
@@ -19,6 +20,7 @@ from app.database.session import dispose_db, init_db
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.schemas.common import AppInfoResponse, LivenessResponse, ReadinessResponse
 from app.services.health_service import get_app_info, get_liveness, get_readiness
+from app.workers.rider_presence_sweeper import presence_sweeper_loop
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -35,10 +37,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         init_db(cfg)
         init_redis(cfg)
+
+        stop_event = asyncio.Event()
+        sweeper_task: asyncio.Task[None] | None = None
+        if cfg.rider_presence_sweeper_enabled and cfg.environment.lower() != "test":
+            sweeper_task = asyncio.create_task(
+                presence_sweeper_loop(cfg, stop_event),
+                name="rider-presence-sweeper",
+            )
         try:
             yield
         finally:
             logger.info("Shutting down application")
+            stop_event.set()
+            if sweeper_task is not None:
+                try:
+                    await asyncio.wait_for(sweeper_task, timeout=5.0)
+                except TimeoutError:
+                    sweeper_task.cancel()
+                    try:
+                        await sweeper_task
+                    except asyncio.CancelledError:
+                        pass
+                except asyncio.CancelledError:
+                    pass
             close_redis()
             dispose_db()
 
@@ -110,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(restaurants.router)
     application.include_router(orders.router)
     application.include_router(payments.router)
+    application.include_router(riders.router)
     application.include_router(api_v1_router)
 
     return application

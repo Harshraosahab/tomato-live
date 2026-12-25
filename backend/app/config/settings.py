@@ -58,6 +58,22 @@ class Settings(BaseSettings):
         le=3600,
         alias="WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS",
     )
+    rider_stale_after_seconds: int = Field(
+        default=60,
+        ge=10,
+        le=3600,
+        alias="RIDER_STALE_AFTER_SECONDS",
+    )
+    rider_presence_sweep_interval_seconds: int = Field(
+        default=15,
+        ge=1,
+        le=300,
+        alias="RIDER_PRESENCE_SWEEP_INTERVAL_SECONDS",
+    )
+    rider_presence_sweeper_enabled: bool = Field(
+        default=True,
+        alias="RIDER_PRESENCE_SWEEPER_ENABLED",
+    )
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 

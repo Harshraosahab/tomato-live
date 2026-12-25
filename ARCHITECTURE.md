@@ -325,3 +325,24 @@ Only `pending -> confirmed|cancelled`, `confirmed -> preparing|cancelled`, and `
 5. Late `payment.failed` or repeated `payment.succeeded` events on an already-paid order are safely marked `ignored` without downgrading or double-applying payment.
 6. **State-machine payment gate:** `transition_order_status()` rejects `pending -> confirmed` with `HTTP 409` unless a `Payment` row with `payment_status = successful` exists for that order.
 7. **Local sandbox flow:** `POST /api/payments/{payment_id}/sandbox-simulate` (disabled in `production`) signs a webhook server-side and routes through the exact same verifier and transaction pipeline; `PAYMENT_WEBHOOK_SECRET` is never exposed to the frontend.
+
+---
+
+## Rider Location Management & Redis GEO Presence (Part 6)
+
+### Redis Key Strategy
+| Key | Type | Purpose |
+|-----|------|---------|
+| `riders:geo` | Sorted Set (GEO) | Stores latest `(lng, lat)` indexed by `rider_profile.id` for `GEOSEARCH` radius lookups. |
+| `riders:last_seen` | Hash | Maps `rider_profile.id` → UTC Unix timestamp of last valid GPS ping. |
+| `rider:location:<rider_id>` | Hash (TTL 3600s) | Latest telemetry metadata (`lat`, `lng`, `accuracy`, `heading`, `speed`, `recorded_at`, `last_seen_ts`). |
+
+### Presence & Stale-Rider Detection
+- `POST /api/riders/{rider_id}/location` snapshots the prior Redis state (including `rider:location:<id>` TTL), writes Redis GEO + `riders:last_seen` + metadata in one pipeline, and then inserts a `RiderLocation` row in PostgreSQL.
+  - If Redis fails, the API returns `HTTP 503` without writing PostgreSQL.
+  - If PostgreSQL fails after Redis succeeds, the DB transaction rolls back, Redis is compensated back to its previous snapshot (or deleted if none existed) **only if no newer GPS ping superseded it** (optimistic `riders:last_seen` timestamp check), and the API returns `HTTP 503`.
+  - *Cross-system consistency limitations:* Without distributed two-phase commit (2PC) or server-side Lua compare-and-restore across Redis and PostgreSQL, (1) a narrow race window remains between the timestamp check and pipeline rollback during compensation, and (2) simultaneous PostgreSQL failure and Redis compensation failure can leave temporary drift until the next valid GPS ping or stale-rider sweep (explicitly logged with `compensation_failed=True`, `redis_compensation_status="failed"`).
+- **Presence vs. availability separation:**
+  - `presence_status` (`online` / `offline`, `is_online`) is derived **strictly** from GPS last-seen freshness (`age <= RIDER_STALE_AFTER_SECONDS`, default `60` s).
+  - `availability_status` (`available` / `busy` / `offline`) is independent: a GPS ping refreshes presence to `online` without changing an explicitly `offline` or `busy` availability status.
+- **Periodic stale-rider sweeper (`app/workers/rider_presence_sweeper.py`):** Started inside FastAPI `lifespan` (`RIDER_PRESENCE_SWEEPER_ENABLED=true`, every `RIDER_PRESENCE_SWEEP_INTERVAL_SECONDS=15` s; skipped when `ENVIRONMENT=test`). Runs in a worker thread via `asyncio.to_thread` and shuts down gracefully before Redis/DB disposal. Invokes `detect_and_mark_stale_riders()` using shared Redis and PostgreSQL connections with zero in-memory timers, removing stale and orphan `riders:geo` members (and safely treating malformed `riders:last_seen` timestamps as stale) and updating `AVAILABLE` riders to `OFFLINE` (never downgrading `BUSY` riders).

@@ -48,8 +48,13 @@ from app.schemas.restaurant import (
     RestaurantResponse,
 )
 from app.schemas.rider import (
+    NearbyRiderResult,
+    RiderAvailabilityUpdateRequest,
     RiderLocationCreate,
     RiderLocationResponse,
+    RiderLocationUpdateRequest,
+    RiderLocationUpdateResponse,
+    RiderMeResponse,
     RiderProfileCreate,
     RiderProfileResponse,
 )
@@ -91,8 +96,13 @@ __all__ = [
     "RestaurantCreate",
     "RestaurantMenuResponse",
     "RestaurantResponse",
+    "NearbyRiderResult",
+    "RiderAvailabilityUpdateRequest",
     "RiderLocationCreate",
     "RiderLocationResponse",
+    "RiderLocationUpdateRequest",
+    "RiderLocationUpdateResponse",
+    "RiderMeResponse",
     "RiderProfileCreate",
     "RiderProfileResponse",
     "SupportConversationCreate",
