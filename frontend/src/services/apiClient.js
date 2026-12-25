@@ -3,12 +3,13 @@ import { API_BASE_URL } from '../utils/constants';
 import { getStoredToken } from '../utils/tokenStorage';
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = 'NETWORK_ERROR', details = [] } = {}) {
+  constructor(message, { status = 0, code = 'NETWORK_ERROR', details = [], retryAfter = null } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -29,6 +30,21 @@ export function normalizeApiError(error) {
   if (axios.isAxiosError(error)) {
     if (error.response) {
       const payload = error.response.data;
+      if (error.response.status === 429) {
+        const rawRetry = error.response.headers?.['retry-after'];
+        const parsedRetry = rawRetry != null ? Number.parseInt(String(rawRetry), 10) : NaN;
+        const retryAfter = Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : null;
+        const baseMsg = payload?.error?.message || 'Too many requests. Please try again shortly.';
+        const message = retryAfter
+          ? `${baseMsg} Retry after ${retryAfter} second${retryAfter === 1 ? '' : 's'}.`
+          : baseMsg;
+        return new ApiError(message, {
+          status: 429,
+          code: payload?.error?.code || 'RATE_LIMIT_EXCEEDED',
+          details: payload?.error?.details || [],
+          retryAfter,
+        });
+      }
       if (payload && payload.error) {
         return new ApiError(payload.error.message || 'Request failed.', {
           status: error.response.status,

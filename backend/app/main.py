@@ -17,6 +17,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
 from app.database.redis import close_redis, init_redis
 from app.database.session import dispose_db, init_db
+from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_logging import RequestLoggingMiddleware
 from app.schemas.common import AppInfoResponse, LivenessResponse, ReadinessResponse
 from app.services.health_service import get_app_info, get_liveness, get_readiness
@@ -84,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Added before RequestLoggingMiddleware so logs and X-Request-ID wrap 429/503 responses.
+    application.add_middleware(RateLimitMiddleware)
     application.add_middleware(RequestLoggingMiddleware)
 
     register_exception_handlers(application)

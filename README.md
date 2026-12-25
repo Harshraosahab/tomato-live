@@ -481,5 +481,31 @@ Implemented in Part 12 (Optional Bonus — disabled by default):
 - `SURGE_REFRESH_INTERVAL_SECONDS=30`
 - `SURGE_MAX_WAIT_SECONDS=180`
 
+Implemented in Part 13 (Optional Bonus — enabled by default outside `ENVIRONMENT=test`):
+- **Distributed API Rate Limiting (`app/services/rate_limit_service.py`, `app/middleware/rate_limit.py`):**
+  - Uses an atomic Redis/Memurai Lua script (`INCR` + conditional `EXPIRE` + `TTL`) shared across FastAPI workers (eliminates `GET`/`INCR` races).
+  - Redis keys follow `ratelimit:<policy>:<sha256_prefix>:<window_bucket>` — never stores passwords, JWTs, emails, or raw IP addresses.
+  - Route-specific policies evaluated before general limits (no double-counting); health/docs/OPTIONS exempt; SSE tracking frames are never charged per event.
+  - Returns HTTP `429 Too Many Requests` using the standard error envelope (`RATE_LIMIT_EXCEEDED`), `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`.
+  - Ignores `X-Forwarded-For` / `X-Real-IP` unless `RATE_LIMIT_TRUST_PROXY_HEADERS=true`.
+  - Explicit Redis outage policy: `RATE_LIMIT_REDIS_FAIL_OPEN=true` allows requests with throttled warning logs; `false` returns safe HTTP `503`.
+- **Frontend (`apiClient.js`):** Surfaces a clear `429` message honoring `Retry-After` (`error.retryAfter`) with zero automatic retry loops.
+
+### Part 13 Default Limits & Environment Variables (`backend/.env.example`)
+| Env Variable | Default | Scope |
+|---|---:|---|
+| `RATE_LIMIT_ENABLED` | `true` | Global toggle |
+| `RATE_LIMIT_REDIS_FAIL_OPEN` | `true` | Fail-open (`true`) vs. fail-closed HTTP `503` (`false`) |
+| `RATE_LIMIT_TRUST_PROXY_HEADERS` | `false` | Trust `X-Forwarded-For` / `X-Real-IP` only behind a trusted proxy |
+| `RATE_LIMIT_LOGIN_PER_MIN` | `5` | `POST /api/auth/login` (per IP) |
+| `RATE_LIMIT_REGISTER_PER_HOUR` | `5` | `POST /api/auth/register` (per IP) |
+| `RATE_LIMIT_PAYMENT_INIT_PER_MIN` | `10` | `POST /api/payments/initiate` (per user) |
+| `RATE_LIMIT_PAYMENT_WEBHOOK_PER_MIN` | `120` | `POST /api/payments/webhook` (per IP) |
+| `RATE_LIMIT_SUPPORT_PER_MIN` | `10` | `POST /api/support/ask` (per user) |
+| `RATE_LIMIT_ORDER_CREATE_PER_MIN` | `20` | `POST /api/orders` (per user) |
+| `RATE_LIMIT_RIDER_LOCATION_PER_MIN` | `15` | `POST /api/riders/{id}/location` (per user) |
+| `RATE_LIMIT_GENERAL_AUTH_PER_MIN` | `120` | Other authenticated endpoints (per user) |
+| `RATE_LIMIT_GENERAL_ANON_PER_MIN` | `60` | Other anonymous endpoints (per IP) |
+
 Not yet implemented (planned for future parts):
-- Standalone API rate limiting, SLA priority dispatch, and full admin analytics (Part 13+).
+- SLA priority dispatch and full admin analytics (Part 14+).

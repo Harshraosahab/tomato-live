@@ -520,3 +520,13 @@ flowchart LR
   - `ratio >= SURGE_HIGH_THRESHOLD` → `HIGH`; `ratio >= SURGE_MEDIUM_THRESHOLD` → `MEDIUM`; else `NORMAL`.
   - `aging_boost = min(2.0, wait_seconds / SURGE_MAX_WAIT_SECONDS)`; `score = clamp(0.0, 10.0, mult + aging_boost)` so low-demand orders never starve indefinitely.
 - **Redis Cache & Fallback:** Cached under `dispatch:surge:zones` with TTL `SURGE_REFRESH_INTERVAL_SECONDS`; falls back cleanly to live PostgreSQL calculation when Redis is unavailable. Zero Alembic migration required.
+
+---
+
+## Distributed API Rate Limiting (Part 13 — Optional Bonus)
+
+- **Atomic Redis Lua Script (`app/services/rate_limit_service.py`):** Runs `INCR`, conditional `EXPIRE`, and `TTL` repair inside a single Redis/Memurai `EVAL`, preventing concurrent bursts across workers from exceeding configured limits.
+- **Privacy-Safe Key Format:** `ratelimit:<policy>:<sha256(identity)[:24]>:<window_bucket>`. Passwords, JWTs, emails, and raw IP addresses are never stored in Redis keys.
+- **Middleware Order (`app/main.py`):** `RateLimitMiddleware` sits **inside** `RequestLoggingMiddleware` so `429`/`503` responses receive `X-Request-ID` and structured access logs.
+- **Identity & Proxy Security:** Valid signed JWTs use `user:<id>:<role>`; forged/expired tokens and login/registration routes use IP. `X-Forwarded-For` / `X-Real-IP` are ignored unless `RATE_LIMIT_TRUST_PROXY_HEADERS=true` and validated with `ipaddress.ip_address`.
+- **Failure Policy & Recovery:** Throttles Redis outage warnings (1 per 30s). `RATE_LIMIT_REDIS_FAIL_OPEN=true` permits traffic; `false` returns safe HTTP `503`. Recovers automatically once Redis returns. Zero database migrations required.

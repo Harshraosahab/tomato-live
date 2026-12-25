@@ -312,6 +312,38 @@ class Settings(BaseSettings):
         le=3600,
         alias="SURGE_MAX_WAIT_SECONDS",
     )
+    # Part 13: Distributed API Rate Limiting (Redis/Memurai Lua atomic fixed window)
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    rate_limit_redis_fail_open: bool = Field(default=True, alias="RATE_LIMIT_REDIS_FAIL_OPEN")
+    rate_limit_trust_proxy_headers: bool = Field(
+        default=False,
+        alias="RATE_LIMIT_TRUST_PROXY_HEADERS",
+    )
+    rate_limit_login_per_min: int = Field(default=5, ge=1, le=1000, alias="RATE_LIMIT_LOGIN_PER_MIN")
+    rate_limit_register_per_hour: int = Field(
+        default=5, ge=1, le=1000, alias="RATE_LIMIT_REGISTER_PER_HOUR"
+    )
+    rate_limit_payment_init_per_min: int = Field(
+        default=10, ge=1, le=1000, alias="RATE_LIMIT_PAYMENT_INIT_PER_MIN"
+    )
+    rate_limit_payment_webhook_per_min: int = Field(
+        default=120, ge=1, le=5000, alias="RATE_LIMIT_PAYMENT_WEBHOOK_PER_MIN"
+    )
+    rate_limit_support_per_min: int = Field(
+        default=10, ge=1, le=1000, alias="RATE_LIMIT_SUPPORT_PER_MIN"
+    )
+    rate_limit_order_create_per_min: int = Field(
+        default=20, ge=1, le=1000, alias="RATE_LIMIT_ORDER_CREATE_PER_MIN"
+    )
+    rate_limit_rider_location_per_min: int = Field(
+        default=15, ge=1, le=1000, alias="RATE_LIMIT_RIDER_LOCATION_PER_MIN"
+    )
+    rate_limit_general_auth_per_min: int = Field(
+        default=120, ge=1, le=10000, alias="RATE_LIMIT_GENERAL_AUTH_PER_MIN"
+    )
+    rate_limit_general_anon_per_min: int = Field(
+        default=60, ge=1, le=10000, alias="RATE_LIMIT_GENERAL_ANON_PER_MIN"
+    )
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 
     # CORS
