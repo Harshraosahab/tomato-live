@@ -85,6 +85,25 @@ class DispatchOfferStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class OutboxEventStatus(StrEnum):
+    """Lifecycle states for transactional dispatch outbox events."""
+
+    PENDING = "pending"
+    PUBLISHED = "published"
+    FAILED = "failed"
+
+
+class ExternalOrderStatus(StrEnum):
+    """Official external challenge order lifecycle statuses."""
+
+    PLACED = "PLACED"
+    ACCEPTED = "ACCEPTED"
+    READY = "READY"
+    PICKED_UP = "PICKED_UP"
+    DELIVERED = "DELIVERED"
+    CANCELLED = "CANCELLED"
+
+
 class WebhookProcessingStatus(StrEnum):
     """Processing status for inbound provider webhook events."""
 

@@ -144,12 +144,18 @@ def get_order_detail(
     "/{order_id}/status",
     response_model=OrderDetailResponse,
     status_code=status.HTTP_200_OK,
-    summary="Transition order status (RESTAURANT owner or ADMIN)",
+    summary="Transition order status (RESTAURANT owner, assigned RIDER, or ADMIN)",
     description=(
-        "Applies a validated state-machine transition and records an OrderStatusHistory entry. "
-        "Permitted Part 4 transitions: `pending -> confirmed|cancelled`, "
-        "`confirmed -> preparing|cancelled`, `preparing -> ready_for_pickup|cancelled`. "
-        "Rider/dispatch transitions are reserved for future parts."
+        "Applies a validated state-machine transition and records an OrderStatusHistory entry.\n\n"
+        "- **Restaurant owner / Admin:** `pending -> confirmed|cancelled` (verified payment required "
+        "before `confirmed`), `confirmed -> preparing|cancelled`, `preparing -> ready_for_pickup|cancelled` "
+        "(atomically inserts `order_ready` into `dispatch_outbox_events`).\n"
+        "- **Assigned Rider only:** `assigned -> picked_up`, `picked_up -> in_transit|delivered`, "
+        "`in_transit -> delivered` (releases rider active order count and availability on `delivered`).\n\n"
+        "**Official external status mapping (`external_status`):** "
+        "`pending -> PLACED`, `confirmed/preparing -> ACCEPTED`, "
+        "`ready_for_pickup/assigned -> READY`, `picked_up/in_transit -> PICKED_UP`, "
+        "`delivered -> DELIVERED`, `cancelled -> CANCELLED`."
     ),
     responses={
         status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
@@ -163,7 +169,10 @@ def update_order_status(
     order_id: uuid.UUID,
     payload: OrderStatusUpdateRequest,
     db: DbSessionDep,
-    actor: Annotated[User, Depends(require_roles(UserRole.RESTAURANT, UserRole.ADMIN))],
+    actor: Annotated[
+        User,
+        Depends(require_roles(UserRole.RESTAURANT, UserRole.RIDER, UserRole.ADMIN)),
+    ],
 ) -> OrderDetailResponse:
     """Advance an order to its next valid lifecycle status."""
     return transition_order_status(

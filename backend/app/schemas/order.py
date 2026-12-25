@@ -4,9 +4,10 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.enums import OrderStatus, PaymentStatus
+from app.models.enums import ExternalOrderStatus, OrderStatus, PaymentStatus
+from app.services.order_state_machine import to_external_status
 
 
 class OrderItemCreate(BaseModel):
@@ -108,15 +109,17 @@ class OrderResponse(BaseModel):
 
 
 class OrderDetailResponse(BaseModel):
-    """Full order payload returned by Part 4 API endpoints.
+    """Full order payload returned by order API endpoints.
 
-    Exposes both `status` (required Part 4 field) and `order_status`
-    (canonical Part 2 column name), plus monetary fields as exact decimals.
+    Exposes internal `status` / `order_status` alongside the official external
+    challenge status `external_status` (`PLACED`, `ACCEPTED`, `READY`,
+    `PICKED_UP`, `DELIVERED`, `CANCELLED`).
     """
 
     id: uuid.UUID
     status: OrderStatus
     order_status: OrderStatus
+    external_status: ExternalOrderStatus | None = None
     payment_status: PaymentStatus = PaymentStatus.PENDING
     customer_user_id: uuid.UUID
     restaurant_id: uuid.UUID
@@ -133,6 +136,12 @@ class OrderDetailResponse(BaseModel):
     allowed_next_statuses: list[OrderStatus] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def _populate_external_status(self) -> "OrderDetailResponse":
+        if self.external_status is None:
+            self.external_status = to_external_status(self.order_status)
+        return self
 
 
 class PaginatedOrdersResponse(BaseModel):

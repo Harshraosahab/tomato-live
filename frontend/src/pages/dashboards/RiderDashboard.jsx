@@ -9,6 +9,7 @@ import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { Alert } from '../../components/ui/Alert';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { RiderLocationView } from './RiderLocationView';
+import { RiderOffersView } from './RiderOffersView';
 
 const NAV_ITEMS = [
   { label: 'Overview', to: '/dashboard/rider', icon: LayoutDashboard, end: true },
@@ -29,11 +30,7 @@ const SECTIONS = {
   },
   offers: {
     title: 'Dispatch Offers',
-    subtitle: 'Accept or decline assigned pickup and delivery jobs.',
-    icon: Bike,
-    emptyTitle: 'Dispatch offers pending (Part 7)',
-    emptyDescription:
-      'Background dispatch queue, offer expiry, and concurrency-safe rider assignment belong to Part 7.',
+    subtitle: 'Accept or reject incoming 30-second delivery offers from the background dispatch worker.',
   },
   route: {
     title: 'Active Route',
@@ -56,6 +53,7 @@ const SECTIONS = {
 export function RiderDashboard({ section = 'overview' }) {
   const view = SECTIONS[section] || SECTIONS.overview;
   const showLocation = section === 'overview' || section === 'location';
+  const showOffers = section === 'overview' || section === 'offers';
 
   return (
     <DashboardLayout
@@ -64,15 +62,27 @@ export function RiderDashboard({ section = 'overview' }) {
       pageSubtitle={view.subtitle}
       navItems={NAV_ITEMS}
     >
-      {showLocation ? (
+      {showLocation && (
         <>
-          <Alert tone="info" title="Live GPS location tracking active (Part 6)">
-            Location updates are persisted to Redis GEO (`riders:geo`) and PostgreSQL
-            (`rider_locations`). Dispatch assignment queues arrive in Part 7.
+          <Alert tone="info" title="Live GPS & background dispatch active (Parts 6–7)">
+            Location updates persist to Redis GEO (`riders:geo`) and PostgreSQL
+            (`rider_locations`). Ready orders are queued via Redis Streams (`dispatch:jobs`)
+            to the standalone dispatch worker.
           </Alert>
           <RiderLocationView />
         </>
-      ) : (
+      )}
+      {showOffers && (
+        <>
+          {section === 'overview' && (
+            <h2 style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>
+              Incoming Delivery Offers
+            </h2>
+          )}
+          <RiderOffersView />
+        </>
+      )}
+      {!showLocation && !showOffers && (
         <EmptyState
           icon={view.icon}
           title={view.emptyTitle}

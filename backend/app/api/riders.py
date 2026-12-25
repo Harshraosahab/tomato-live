@@ -10,12 +10,18 @@ from app.api.dependencies import DbSessionDep, RedisDep, SettingsDep
 from app.models.enums import RiderAvailability, UserRole
 from app.models.user import User
 from app.schemas.common import ErrorResponse
+from app.schemas.dispatch import OfferActionResponse, RiderOffersListResponse
 from app.schemas.rider import (
     RiderAvailabilityUpdateRequest,
     RiderLocationUpdateRequest,
     RiderLocationUpdateResponse,
     RiderMeResponse,
     RiderProfileResponse,
+)
+from app.services.dispatch_service import (
+    accept_rider_offer,
+    list_offers_for_rider,
+    reject_rider_offer,
 )
 from app.services.rider_location_service import (
     get_rider_me_status,
@@ -110,5 +116,108 @@ def submit_rider_location(
         rider_profile=profile,
         target_user=target_user,
         payload=payload,
+        settings=settings,
+    )
+
+
+@router.get(
+    "/{rider_id}/offers",
+    response_model=RiderOffersListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List delivery offers for a rider",
+    description=(
+        "Returns `{ \"offers\": [{ \"offer_id\", \"order_id\", ... }] }` strictly scoped "
+        "to the targeted rider profile. Accepts either `RiderProfile.id` or `RiderProfile.user_id`. "
+        "Riders may inspect only their own offers; admins may inspect any rider."
+    ),
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
+        status.HTTP_403_FORBIDDEN: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+    },
+)
+def get_rider_offers(
+    rider_id: uuid.UUID,
+    db: DbSessionDep,
+    actor: Annotated[User, Depends(require_roles(UserRole.RIDER, UserRole.ADMIN))],
+) -> RiderOffersListResponse:
+    """List pending and recent dispatch offers belonging to the authorized rider."""
+    profile = resolve_authorized_rider_profile(
+        db,
+        rider_id_param=rider_id,
+        actor=actor,
+    )
+    return list_offers_for_rider(db, rider_profile=profile)
+
+
+@router.post(
+    "/{rider_id}/offers/{offer_id}/accept",
+    response_model=OfferActionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Accept a pending delivery offer",
+    description=(
+        "Allows the targeted rider to accept an unexpired pending offer. "
+        "Updates offer, order (`assigned`), rider (`busy`, active count +1), and "
+        "`OrderStatusHistory` inside one database transaction with conditional state checks. "
+        "Full multi-worker race-condition locking is reserved for Part 8."
+    ),
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
+        status.HTTP_403_FORBIDDEN: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+def accept_offer(
+    rider_id: uuid.UUID,
+    offer_id: uuid.UUID,
+    db: DbSessionDep,
+    actor: Annotated[User, Depends(require_roles(UserRole.RIDER, UserRole.ADMIN))],
+) -> OfferActionResponse:
+    """Accept a pending dispatch offer owned by the authorized rider."""
+    profile = resolve_authorized_rider_profile(
+        db,
+        rider_id_param=rider_id,
+        actor=actor,
+    )
+    return accept_rider_offer(db, rider_profile=profile, offer_id=offer_id)
+
+
+@router.post(
+    "/{rider_id}/offers/{offer_id}/reject",
+    response_model=OfferActionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Reject a pending delivery offer",
+    description=(
+        "Marks a pending offer as `rejected` and records an `offer_rejected` row in "
+        "`dispatch_outbox_events` inside the same PostgreSQL transaction so the background "
+        "publisher delivers it reliably to Redis Streams for the next eligible rider."
+    ),
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
+        status.HTTP_403_FORBIDDEN: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+def reject_offer(
+    rider_id: uuid.UUID,
+    offer_id: uuid.UUID,
+    db: DbSessionDep,
+    redis: RedisDep,
+    settings: SettingsDep,
+    actor: Annotated[User, Depends(require_roles(UserRole.RIDER, UserRole.ADMIN))],
+) -> OfferActionResponse:
+    """Reject a pending dispatch offer and re-enqueue redispatch if order remains eligible."""
+    profile = resolve_authorized_rider_profile(
+        db,
+        rider_id_param=rider_id,
+        actor=actor,
+    )
+    return reject_rider_offer(
+        db,
+        redis,
+        rider_profile=profile,
+        offer_id=offer_id,
         settings=settings,
     )

@@ -346,3 +346,40 @@ Only `pending -> confirmed|cancelled`, `confirmed -> preparing|cancelled`, and `
   - `presence_status` (`online` / `offline`, `is_online`) is derived **strictly** from GPS last-seen freshness (`age <= RIDER_STALE_AFTER_SECONDS`, default `60` s).
   - `availability_status` (`available` / `busy` / `offline`) is independent: a GPS ping refreshes presence to `online` without changing an explicitly `offline` or `busy` availability status.
 - **Periodic stale-rider sweeper (`app/workers/rider_presence_sweeper.py`):** Started inside FastAPI `lifespan` (`RIDER_PRESENCE_SWEEPER_ENABLED=true`, every `RIDER_PRESENCE_SWEEP_INTERVAL_SECONDS=15` s; skipped when `ENVIRONMENT=test`). Runs in a worker thread via `asyncio.to_thread` and shuts down gracefully before Redis/DB disposal. Invokes `detect_and_mark_stale_riders()` using shared Redis and PostgreSQL connections with zero in-memory timers, removing stale and orphan `riders:geo` members (and safely treating malformed `riders:last_seen` timestamps as stale) and updating `AVAILABLE` riders to `OFFLINE` (never downgrading `BUSY` riders).
+
+---
+
+## Background Dispatch Queue, Transactional Outbox & Rider Offers (Part 7)
+
+### Transactional Outbox (`dispatch_outbox_events`)
+- **Migration:** `0002_dispatch_outbox_events` (`outbox_event_status_enum`: `pending`, `published`, `failed`; unique `event_id`; composite index `(status, next_retry_at, created_at)`).
+- **Atomic Persistence (`app/services/dispatch_outbox_service.py`):**
+  - Transitioning a paid order `preparing -> ready_for_pickup`, rejecting a pending offer (`offer_rejected`), or expiring an overdue offer (`offer_expired`) writes its `DispatchOutboxEvent` row inside the **same PostgreSQL transaction** as the domain state update.
+  - Restaurant HTTP requests return immediately after the PostgreSQL commit without touching Redis or running rider selection. A Redis outage can no longer silently lose dispatch events.
+- **At-Least-Once Publisher:** Integrated into `dispatch_worker.py` (`publish_pending_outbox_events()`). Claims due `pending` rows (using `SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL so multiple publishers claim disjoint batches), publishes each stable `event_id` to Redis Streams (`dispatch:jobs`), and marks the row `published` only after Redis acknowledges `XADD`. Transient Redis errors keep the row `pending` with incremented `attempts`, secret-free `last_error`, and bounded exponential `next_retry_at` backoff (`DISPATCH_OUTBOX_BASE_BACKOFF_SECONDS` .. `DISPATCH_OUTBOX_MAX_BACKOFF_SECONDS`).
+- **Consumer Idempotency:** Because outbox publishing is at-least-once, `process_dispatch_job()` checks a Redis dedup marker (`dispatch:processed_events:<event_id>`, TTL `DISPATCH_EVENT_DEDUP_TTL_SECONDS`) **and** verifies PostgreSQL state (no duplicate active `pending` offer, order still `ready_for_pickup` and unassigned).
+
+### Queue & Worker Architecture
+- **Durable Queue (`app/services/dispatch_queue_service.py`):** Redis Streams (`dispatch:jobs`) with consumer group (`dispatch_workers`, created idempotently from ID `0` with `MKSTREAM`) using the shared Redis client singleton.
+- **Standalone Worker (`app/workers/dispatch_worker.py`):** Run independently via `python -m app.workers.dispatch_worker`. Each cycle executes: (1) authoritative 30s offer expiry sweep (`expire_overdue_offers`), (2) pending outbox publication (`publish_pending_outbox_events`), (3) pending-entry recovery via `XAUTOCLAIM` (`reclaim_pending_jobs`), and (4) new-message consumption via `XREADGROUP`. Retries transient processing errors up to `DISPATCH_JOB_MAX_RETRIES`, then records in `dispatch:jobs:dlq` and `XACK`s.
+
+### Official External Order Status Mapping (`order_state_machine.py`)
+| Internal `OrderStatus` | Official `external_status` | Exposed Transition Status |
+|---|---|---|
+| `pending` | `PLACED` | Active (customer creation) |
+| `confirmed` | `ACCEPTED` | Active (restaurant/admin; payment verified required) |
+| `preparing` | `ACCEPTED` | Active (restaurant/admin) |
+| `ready_for_pickup` | `READY` | Active (restaurant/admin; triggers `order_ready` outbox) |
+| `assigned` | `READY` | Active (rider offer accept; awaiting pickup) |
+| `picked_up` | `PICKED_UP` | Active (assigned rider only) |
+| `in_transit` | `PICKED_UP` | Active (assigned rider only) |
+| `delivered` | `DELIVERED` | Active (assigned rider only; releases rider capacity) |
+| `cancelled` | `CANCELLED` | Active (restaurant/admin prior to pickup) |
+
+### Rider Selection & Offer Lifecycle
+- **Rider Selection (`app/services/dispatch_service.py`):** Reuses Part 6 `find_nearby_riders()` (radius `DISPATCH_SEARCH_RADIUS_KM`, cap `DISPATCH_MAX_CANDIDATES`, sorted nearest-first, stale riders `> 60s` excluded) and filters authoritatively against PostgreSQL: active user account, `AVAILABLE` status, capacity remaining, and no prior `PENDING`/`REJECTED`/`EXPIRED`/`ACCEPTED` offer for the order. If none qualify, the order explicitly remains `ready_for_pickup` (dispatch-pending).
+- **Offer Lifecycle & APIs:** Reuses `DispatchOffer` with default 30s UTC expiry (`DISPATCH_OFFER_EXPIRY_SECONDS`):
+  - `GET /api/riders/{rider_id}/offers` → `{ "offers": [{ "offer_id", "order_id", "external_order_status", ... }] }` (no customer PII)
+  - `POST /api/riders/{rider_id}/offers/{offer_id}/accept` → conditionally updates offer (`accepted`), order (`assigned`), rider (`busy`, active count +1), and `OrderStatusHistory` in one transaction.
+  - `POST /api/riders/{rider_id}/offers/{offer_id}/reject` → marks offer `rejected` (or `expired` once only via `rowcount == 1`) and records the outbox redispatch event atomically.
+- **Part 8 Concurrency Boundary:** Part 7 uses single-transaction conditional `UPDATE` checks and outbox `SKIP LOCKED` claiming, but does **not** yet implement full multi-worker row-level locking across concurrent offer accept/expiry races or stress testing. Those belong to **Part 8**.

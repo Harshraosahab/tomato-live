@@ -5,12 +5,14 @@ so Alembic autogenerate discovers the complete schema.
 """
 
 from app.database.base import Base
-from app.models.dispatch import DispatchOffer
+from app.models.dispatch import DispatchOffer, DispatchOutboxEvent
 from app.models.enums import (
     AccountStatus,
     ConversationStatus,
     DispatchOfferStatus,
+    ExternalOrderStatus,
     OrderStatus,
+    OutboxEventStatus,
     PaymentStatus,
     RestaurantOperatingStatus,
     RiderAvailability,
@@ -33,12 +35,15 @@ __all__ = [
     "ConversationStatus",
     "DispatchOffer",
     "DispatchOfferStatus",
+    "DispatchOutboxEvent",
+    "ExternalOrderStatus",
     "IdempotencyRecord",
     "MenuItem",
     "Order",
     "OrderItem",
     "OrderStatus",
     "OrderStatusHistory",
+    "OutboxEventStatus",
     "Payment",
     "PaymentStatus",
     "Restaurant",

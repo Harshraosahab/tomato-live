@@ -74,6 +74,85 @@ class Settings(BaseSettings):
         default=True,
         alias="RIDER_PRESENCE_SWEEPER_ENABLED",
     )
+    # Part 7: Background Dispatch Queue & Offers
+    dispatch_stream_key: str = Field(
+        default="dispatch:jobs",
+        alias="DISPATCH_STREAM_KEY",
+    )
+    dispatch_consumer_group: str = Field(
+        default="dispatch_workers",
+        alias="DISPATCH_CONSUMER_GROUP",
+    )
+    dispatch_consumer_name: str = Field(
+        default="",
+        alias="DISPATCH_CONSUMER_NAME",
+    )
+    dispatch_search_radius_km: float = Field(
+        default=10.0,
+        gt=0.0,
+        le=100.0,
+        alias="DISPATCH_SEARCH_RADIUS_KM",
+    )
+    dispatch_max_candidates: int = Field(
+        default=20,
+        ge=1,
+        le=200,
+        alias="DISPATCH_MAX_CANDIDATES",
+    )
+    dispatch_offer_expiry_seconds: int = Field(
+        default=30,
+        ge=5,
+        le=300,
+        alias="DISPATCH_OFFER_EXPIRY_SECONDS",
+    )
+    dispatch_job_max_retries: int = Field(
+        default=3,
+        ge=0,
+        le=20,
+        alias="DISPATCH_JOB_MAX_RETRIES",
+    )
+    dispatch_pending_idle_ms: int = Field(
+        default=5000,
+        ge=1000,
+        le=300000,
+        alias="DISPATCH_PENDING_IDLE_MS",
+    )
+    dispatch_worker_block_ms: int = Field(
+        default=1000,
+        ge=100,
+        le=10000,
+        alias="DISPATCH_WORKER_BLOCK_MS",
+    )
+    dispatch_worker_poll_interval_seconds: float = Field(
+        default=1.0,
+        gt=0.1,
+        le=30.0,
+        alias="DISPATCH_WORKER_POLL_INTERVAL_SECONDS",
+    )
+    dispatch_outbox_batch_size: int = Field(
+        default=20,
+        ge=1,
+        le=200,
+        alias="DISPATCH_OUTBOX_BATCH_SIZE",
+    )
+    dispatch_outbox_base_backoff_seconds: float = Field(
+        default=2.0,
+        gt=0.0,
+        le=60.0,
+        alias="DISPATCH_OUTBOX_BASE_BACKOFF_SECONDS",
+    )
+    dispatch_outbox_max_backoff_seconds: float = Field(
+        default=60.0,
+        ge=1.0,
+        le=3600.0,
+        alias="DISPATCH_OUTBOX_MAX_BACKOFF_SECONDS",
+    )
+    dispatch_event_dedup_ttl_seconds: int = Field(
+        default=86400,
+        ge=60,
+        le=604800,
+        alias="DISPATCH_EVENT_DEDUP_TTL_SECONDS",
+    )
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 

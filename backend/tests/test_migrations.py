@@ -22,7 +22,7 @@ def test_alembic_single_head_revision_exists() -> None:
     cfg = _alembic_config()
     scripts = ScriptDirectory.from_config(cfg)
     heads = scripts.get_heads()
-    assert heads == ["0001_initial_schema"]
+    assert heads == ["0002_dispatch_outbox_events"]
 
 
 def test_alembic_offline_postgresql_sql_generation() -> None:
@@ -42,6 +42,7 @@ def test_alembic_offline_postgresql_sql_generation() -> None:
         "payment_status_enum",
         "rider_availability_enum",
         "dispatch_offer_status_enum",
+        "outbox_event_status_enum",
     ):
         assert f"CREATE TYPE {enum_name} AS ENUM" in ddl
 
@@ -56,6 +57,7 @@ def test_alembic_offline_postgresql_sql_generation() -> None:
         "order_status_history",
         "rider_locations",
         "dispatch_offers",
+        "dispatch_outbox_events",
         "idempotency_records",
         "webhook_events",
         "support_conversations",
@@ -83,7 +85,7 @@ def test_alembic_upgrade_and_downgrade_cycle_on_temp_sqlite(tmp_path: Path, monk
         engine = create_engine(db_url)
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
-        assert len(tables - {"alembic_version"}) == 13
+        assert len(tables - {"alembic_version"}) == 14
         engine.dispose()
 
         command.downgrade(cfg, "base")

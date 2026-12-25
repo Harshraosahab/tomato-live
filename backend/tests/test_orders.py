@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config.settings import Settings
 from app.core.security import create_access_token, hash_password
+from app.database.redis import get_redis
 from app.database.session import get_db
 from app.main import create_app
 from app.models import (
@@ -74,6 +75,15 @@ def order_env(tmp_path: Path) -> Generator[dict, None, None]:
             db.close()
 
     app.dependency_overrides[get_db] = _override_get_db
+
+    class _NoOpStreamRedis:
+        def xgroup_create(self, *args, **kwargs) -> None:
+            return None
+
+        def xadd(self, *args, **kwargs) -> str:
+            return "1-0"
+
+    app.dependency_overrides[get_redis] = lambda: _NoOpStreamRedis()
 
     # Seed test actors and catalog data
     with session_factory() as db:

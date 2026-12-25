@@ -160,6 +160,7 @@ def test_all_13_tables_registered_on_base_metadata() -> None:
         "order_status_history",
         "rider_locations",
         "dispatch_offers",
+        "dispatch_outbox_events",
         "idempotency_records",
         "webhook_events",
         "support_conversations",

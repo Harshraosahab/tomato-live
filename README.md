@@ -306,7 +306,54 @@ Implemented in Part 6:
 - Controlled `HTTP 503` failure when Redis is unavailable (never silently reporting success or diverging from PostgreSQL).
 - Rider dashboard UI with real browser `navigator.geolocation.watchPosition` sharing (~5s throttle), permission state, online/offline and availability badges, last update timestamp, error handling, and automatic cleanup on stop/unmount/logout.
 
+Implemented in Part 7 (including final audit & transactional outbox):
+- **PostgreSQL Transactional Outbox** (`dispatch_outbox_events`, Alembic migration `0002_dispatch_outbox_events`): `ready_for_pickup`, `offer_rejected`, and `offer_expired` events are committed in the **same PostgreSQL transaction** as the domain state update. No Redis call executes synchronously during the restaurant's status transition, preventing lost jobs during Redis outages.
+- **Outbox Publisher & Idempotent Consumer:** `publish_pending_outbox_events()` runs inside `dispatch_worker.py`, claims due pending rows safely (`FOR UPDATE SKIP LOCKED` on PostgreSQL), publishes each stable `event_id` to Redis Streams (`dispatch:jobs`), and retries transient Redis errors with bounded exponential backoff. `process_dispatch_job()` deduplicates by `event_id` (`dispatch:processed_events:<event_id>`) and checks PostgreSQL active offers so duplicate events never create duplicate offers.
+- **Durable Redis Streams queue** (`dispatch:jobs`) with consumer group (`dispatch_workers`), retries (`DISPATCH_JOB_MAX_RETRIES`), dead-letter stream (`dispatch:jobs:dlq`), and pending-message recovery (`XAUTOCLAIM`).
+- **Official External Order Status Mapping (`external_status`):** Maps internal statuses to `PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, and `CANCELLED` without renaming existing DB enums. Assigned riders complete fulfillment via `POST /api/orders/{order_id}/status` (`assigned -> picked_up`, `picked_up -> in_transit|delivered`, `in_transit -> delivered`), releasing active order count and availability on delivery.
+- **Dedicated standalone background worker** (`backend/app/workers/dispatch_worker.py`) running independently from Uvicorn with graceful shutdown (`SIGINT`/`SIGTERM`), 30-second offer expiry sweeps, outbox publishing, pending recovery, and candidate selection via Part 6 `find_nearby_riders()`.
+- **Offer lifecycle & exact evaluator endpoints:**
+  - `GET /api/riders/{rider_id}/offers` (`{ "offers": [{ "offer_id", "order_id", "external_order_status", ... }] }`, no customer PII)
+  - `POST /api/riders/{rider_id}/offers/{offer_id}/accept`
+  - `POST /api/riders/{rider_id}/offers/{offer_id}/reject`
+- **Rider Dashboard Incoming Delivery Offers UI** (`RiderOffersView.jsx`) with 5s polling, visual 30s countdown, pickup/drop-off details, Accept/Reject actions, and expired states.
+
+### Apply Migrations & Start the Dispatch Worker (Windows PowerShell)
+
+```powershell
+# 1. Apply migrations (includes 0002_dispatch_outbox_events)
+cd backend
+.\venv\Scripts\alembic.exe upgrade head
+.\venv\Scripts\alembic.exe current
+
+# 2. Start the standalone dispatch worker (separate terminal from Uvicorn)
+.\venv\Scripts\python.exe -m app.workers.dispatch_worker
+```
+
+### Part 7 Environment Variables (defaults in `settings.py`, placeholders in `backend/.env.example`)
+- `DISPATCH_STREAM_KEY=dispatch:jobs`
+- `DISPATCH_CONSUMER_GROUP=dispatch_workers`
+- `DISPATCH_CONSUMER_NAME=` (auto-generated from host + PID if blank)
+- `DISPATCH_SEARCH_RADIUS_KM=10.0`
+- `DISPATCH_MAX_CANDIDATES=20`
+- `DISPATCH_OFFER_EXPIRY_SECONDS=30`
+- `DISPATCH_JOB_MAX_RETRIES=3`
+- `DISPATCH_PENDING_IDLE_MS=5000`
+- `DISPATCH_WORKER_BLOCK_MS=1000`
+- `DISPATCH_WORKER_POLL_INTERVAL_SECONDS=1.0`
+- `DISPATCH_OUTBOX_BATCH_SIZE=20`
+- `DISPATCH_OUTBOX_BASE_BACKOFF_SECONDS=2.0`
+- `DISPATCH_OUTBOX_MAX_BACKOFF_SECONDS=60.0`
+- `DISPATCH_EVENT_DEDUP_TTL_SECONDS=86400`
+
+### Manual Part 7 Verification Steps
+1. Ensure PostgreSQL and Memurai/Redis are running.
+2. Start backend (`.\scripts\start-backend.ps1`), frontend (`.\scripts\start-frontend.ps1`), and dispatch worker (`.\venv\Scripts\python.exe -m app.workers.dispatch_worker`).
+3. Log in as a **Rider**, set availability to `available`, and click **Start Location Sharing** so Redis GEO holds a fresh coordinate.
+4. As **Customer**, place and sandbox-pay an order. As **Restaurant**, advance `confirmed -> preparing -> ready_for_pickup`.
+5. Confirm the dispatch worker logs `offer_created` and the Rider sees the offer with a 30-second countdown. Test rejecting/letting it expire (worker moves to next eligible rider or leaves order `ready_for_pickup` pending dispatch) and accepting (order becomes `assigned`, rider becomes `busy`).
+
 Not yet implemented (planned for future parts):
-- Background dispatch queue, dispatch offers, 30s expiry, concurrency-safe rider assignment (Part 7).
+- Full multi-worker concurrency hardening, row-level locking across assignment races, and stress tests (Part 8).
 - WebSocket/SSE live tracking and ETA calculation.
 - AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics.

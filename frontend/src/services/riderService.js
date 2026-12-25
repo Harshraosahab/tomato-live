@@ -34,3 +34,22 @@ export async function submitRiderLocation(riderId, coords) {
   );
   return response.data;
 }
+
+export async function fetchRiderOffers(riderId) {
+  const response = await apiClient.get(`${RIDERS_API_BASE_URL}/${riderId}/offers`);
+  return response.data;
+}
+
+export async function acceptRiderOffer(riderId, offerId) {
+  const response = await apiClient.post(
+    `${RIDERS_API_BASE_URL}/${riderId}/offers/${offerId}/accept`
+  );
+  return response.data;
+}
+
+export async function rejectRiderOffer(riderId, offerId) {
+  const response = await apiClient.post(
+    `${RIDERS_API_BASE_URL}/${riderId}/offers/${offerId}/reject`
+  );
+  return response.data;
+}

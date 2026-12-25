@@ -44,6 +44,21 @@ export function getPaymentBadgeTone(status) {
   }
 }
 
+export function getOfferBadgeTone(status) {
+  switch (String(status || '').toLowerCase()) {
+    case 'accepted':
+      return 'success';
+    case 'pending':
+      return 'info';
+    case 'rejected':
+    case 'cancelled':
+      return 'danger';
+    case 'expired':
+    default:
+      return 'neutral';
+  }
+}
+
 export function formatDateTime(isoString) {
   if (!isoString) return '—';
   const date = new Date(isoString);
