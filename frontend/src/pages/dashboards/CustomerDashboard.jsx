@@ -1,49 +1,49 @@
+import { Link } from 'react-router-dom';
 import {
-  Clock,
   Compass,
   CreditCard,
   LayoutDashboard,
   MapPin,
   ShoppingBag,
+  ShoppingCart,
 } from 'lucide-react';
+import { useCart } from '../../hooks/useCart';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { Alert } from '../../components/ui/Alert';
+import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { CustomerRestaurantsView } from './CustomerRestaurantsView';
+import { CustomerMenuView } from './CustomerMenuView';
+import { CustomerCartCheckoutView } from './CustomerCartCheckoutView';
+import { CustomerOrdersView } from './CustomerOrdersView';
+import { CustomerOrderDetailView } from './CustomerOrderDetailView';
 import styles from './DashboardContent.module.css';
-
-const NAV_ITEMS = [
-  { label: 'Overview', to: '/dashboard/customer', icon: LayoutDashboard, end: true },
-  { label: 'Browse Restaurants', to: '/dashboard/customer/restaurants', icon: Compass },
-  { label: 'My Orders', to: '/dashboard/customer/orders', icon: ShoppingBag },
-  { label: 'Live Tracking', to: '/dashboard/customer/tracking', icon: MapPin },
-  { label: 'Payment History', to: '/dashboard/customer/payments', icon: CreditCard },
-];
 
 const SECTIONS = {
   overview: {
     title: 'Customer Dashboard',
-    subtitle: 'Order discovery, checkout, and real-time delivery tracking workspace.',
-    icon: ShoppingBag,
-    emptyTitle: 'No active orders yet',
-    emptyDescription:
-      'Restaurant discovery, cart checkout, payment verification, and live order tracking will appear here once backend ordering modules are implemented.',
+    subtitle: 'Browse restaurants, place idempotent orders, and track order statuses.',
   },
   restaurants: {
     title: 'Browse Restaurants',
-    subtitle: 'Partner kitchens and menus near your delivery location.',
-    icon: Compass,
-    emptyTitle: 'Restaurant catalog not connected',
-    emptyDescription:
-      'Menu browsing and restaurant availability filters will be powered by PostgreSQL catalog endpoints in an upcoming part.',
+    subtitle: 'Open partner kitchens ready to accept orders.',
+  },
+  menu: {
+    title: 'Restaurant Menu',
+    subtitle: 'Select dishes and quantities to build your order.',
+  },
+  cart: {
+    title: 'Cart & Checkout',
+    subtitle: 'Review your items, enter delivery details, and place your order.',
   },
   orders: {
     title: 'My Orders',
-    subtitle: 'Track ongoing and historical orders across state transitions.',
-    icon: Clock,
-    emptyTitle: 'Order history is empty',
-    emptyDescription:
-      'Order creation and the order state machine have not been implemented yet. No placeholder orders are shown here.',
+    subtitle: 'Real orders placed from your customer account.',
+  },
+  orderDetail: {
+    title: 'Order Details',
+    subtitle: 'Line items, authoritative totals, and status history timeline.',
   },
   tracking: {
     title: 'Live Order Tracking',
@@ -51,63 +51,97 @@ const SECTIONS = {
     icon: MapPin,
     emptyTitle: 'Live tracking is not active yet',
     emptyDescription:
-      'Leaflet and OpenStreetMap are installed and prepared for upcoming WebSocket/SSE rider tracking and ETA calculation.',
+      'Rider GPS streaming and WebSocket/SSE live tracking are scheduled for future parts.',
   },
   payments: {
     title: 'Payment History',
     subtitle: 'Verified payment records and transaction statuses.',
     icon: CreditCard,
-    emptyTitle: 'No payment transactions available',
+    emptyTitle: 'Payment processing not active yet',
     emptyDescription:
-      'Payment processing and signed webhook verification are reserved for a later part of Tomato Live.',
+      'Payment processing and signed webhook verification are scheduled for Part 5.',
   },
 };
 
 export function CustomerDashboard({ section = 'overview' }) {
+  const { itemCount } = useCart();
   const view = SECTIONS[section] || SECTIONS.overview;
+
+  const navItems = [
+    { label: 'Overview', to: '/dashboard/customer', icon: LayoutDashboard, end: true },
+    { label: 'Browse Restaurants', to: '/dashboard/customer/restaurants', icon: Compass },
+    {
+      label: itemCount > 0 ? `Cart (${itemCount})` : 'Cart & Checkout',
+      to: '/dashboard/customer/cart',
+      icon: ShoppingCart,
+    },
+    { label: 'My Orders', to: '/dashboard/customer/orders', icon: ShoppingBag },
+    { label: 'Live Tracking', to: '/dashboard/customer/tracking', icon: MapPin },
+    { label: 'Payment History', to: '/dashboard/customer/payments', icon: CreditCard },
+  ];
 
   return (
     <DashboardLayout
       roleLabel="Customer"
       pageTitle={view.title}
       pageSubtitle={view.subtitle}
-      navItems={NAV_ITEMS}
+      navItems={navItems}
     >
-      <Alert tone="info" title="Ordering modules pending (Part 4+)">
-        Your customer session is authenticated. Ordering, payments, and live tracking APIs
-        will be connected in upcoming parts.
-      </Alert>
-
-      <EmptyState
-        icon={view.icon}
-        title={view.emptyTitle}
-        description={view.emptyDescription}
-      />
-
       {section === 'overview' && (
-        <div className={styles.introGrid}>
-          <Card padding="sm" className={styles.moduleCard}>
-            <span className={styles.moduleLabel}>Upcoming Module</span>
-            <h3 className={styles.moduleTitle}>Order Creation</h3>
-            <p className={styles.moduleNote}>
-              Validated checkout flow backed by PostgreSQL transactions.
-            </p>
-          </Card>
-          <Card padding="sm" className={styles.moduleCard}>
-            <span className={styles.moduleLabel}>Upcoming Module</span>
-            <h3 className={styles.moduleTitle}>Payment Webhooks</h3>
-            <p className={styles.moduleNote}>
-              Server-side payment confirmation before kitchen dispatch.
-            </p>
-          </Card>
-          <Card padding="sm" className={styles.moduleCard}>
-            <span className={styles.moduleLabel}>Upcoming Module</span>
-            <h3 className={styles.moduleTitle}>Live Map Tracking</h3>
-            <p className={styles.moduleNote}>
-              Leaflet + OpenStreetMap route view with streamed rider coordinates.
-            </p>
-          </Card>
-        </div>
+        <>
+          <Alert tone="info" title="Ordering is now live (Part 4)">
+            Browse open restaurants, add items to your cart, and place idempotent orders.
+            Payments (Part 5) and live rider tracking arrive in upcoming parts.
+          </Alert>
+          <div className={styles.introGrid}>
+            <Card padding="sm" className={styles.moduleCard}>
+              <span className={styles.moduleLabel}>Available Now</span>
+              <h3 className={styles.moduleTitle}>Browse Restaurants</h3>
+              <p className={styles.moduleNote}>
+                Discover open partner kitchens and live available menus.
+              </p>
+              <Link to="/dashboard/customer/restaurants">
+                <Button variant="primary" size="sm">Open Catalog</Button>
+              </Link>
+            </Card>
+            <Card padding="sm" className={styles.moduleCard}>
+              <span className={styles.moduleLabel}>Available Now</span>
+              <h3 className={styles.moduleTitle}>Cart &amp; Checkout</h3>
+              <p className={styles.moduleNote}>
+                Submit idempotent orders calculated authoritatively on the backend.
+              </p>
+              <Link to="/dashboard/customer/cart">
+                <Button variant="secondary" size="sm">
+                  {itemCount > 0 ? `View Cart (${itemCount})` : 'Open Cart'}
+                </Button>
+              </Link>
+            </Card>
+            <Card padding="sm" className={styles.moduleCard}>
+              <span className={styles.moduleLabel}>Available Now</span>
+              <h3 className={styles.moduleTitle}>My Orders</h3>
+              <p className={styles.moduleNote}>
+                Inspect real order items, totals, and status history timelines.
+              </p>
+              <Link to="/dashboard/customer/orders">
+                <Button variant="secondary" size="sm">View Orders</Button>
+              </Link>
+            </Card>
+          </div>
+        </>
+      )}
+
+      {section === 'restaurants' && <CustomerRestaurantsView />}
+      {section === 'menu' && <CustomerMenuView />}
+      {section === 'cart' && <CustomerCartCheckoutView />}
+      {section === 'orders' && <CustomerOrdersView />}
+      {section === 'orderDetail' && <CustomerOrderDetailView />}
+
+      {(section === 'tracking' || section === 'payments') && (
+        <EmptyState
+          icon={view.icon}
+          title={view.emptyTitle}
+          description={view.emptyDescription}
+        />
       )}
     </DashboardLayout>
   );

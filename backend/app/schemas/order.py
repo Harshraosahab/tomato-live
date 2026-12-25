@@ -4,14 +4,20 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.models.enums import OrderStatus
+from app.models.enums import OrderStatus, PaymentStatus
 
 
 class OrderItemCreate(BaseModel):
+    """Single item requested during order creation.
+
+    Any client-supplied pricing fields (e.g., price, subtotal) are ignored;
+    database menu prices are always authoritative.
+    """
+
     menu_item_id: uuid.UUID
-    quantity: int = Field(..., gt=0)
+    quantity: int = Field(..., gt=0, le=100)
 
 
 class OrderItemResponse(BaseModel):
@@ -20,12 +26,33 @@ class OrderItemResponse(BaseModel):
     id: uuid.UUID
     order_id: uuid.UUID
     menu_item_id: uuid.UUID
+    menu_item_name: str | None = None
     quantity: int
     unit_price: Decimal
     item_subtotal: Decimal
 
 
+class OrderCreateRequest(BaseModel):
+    """Public request schema for POST /api/orders (CUSTOMER only)."""
+
+    restaurant_id: uuid.UUID
+    items: list[OrderItemCreate] = Field(..., min_length=1, max_length=100)
+    delivery_address: str = Field(..., min_length=4, max_length=500)
+    delivery_latitude: Decimal = Field(..., ge=Decimal("-90"), le=Decimal("90"))
+    delivery_longitude: Decimal = Field(..., ge=Decimal("-180"), le=Decimal("180"))
+
+    @field_validator("delivery_address")
+    @classmethod
+    def strip_address(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 4:
+            raise ValueError("Delivery address must be at least 4 characters.")
+        return trimmed
+
+
 class OrderCreate(BaseModel):
+    """Part 2 internal schema retained for compatibility with existing tests."""
+
     customer_user_id: uuid.UUID
     restaurant_id: uuid.UUID
     delivery_address: str = Field(..., min_length=4)
@@ -33,6 +60,19 @@ class OrderCreate(BaseModel):
     delivery_longitude: Decimal = Field(..., ge=Decimal("-180"), le=Decimal("180"))
     idempotency_key: str = Field(..., min_length=1, max_length=128)
     items: list[OrderItemCreate] = Field(..., min_length=1)
+
+
+class OrderStatusUpdateRequest(BaseModel):
+    """Request schema for POST /api/orders/{order_id}/status."""
+
+    status: OrderStatus
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def normalize_status(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
 
 class OrderStatusHistoryResponse(BaseModel):
@@ -47,6 +87,8 @@ class OrderStatusHistoryResponse(BaseModel):
 
 
 class OrderResponse(BaseModel):
+    """ORM-compatible base response retained for Part 2 tests."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -63,3 +105,41 @@ class OrderResponse(BaseModel):
     idempotency_key: str
     created_at: datetime
     updated_at: datetime
+
+
+class OrderDetailResponse(BaseModel):
+    """Full order payload returned by Part 4 API endpoints.
+
+    Exposes both `status` (required Part 4 field) and `order_status`
+    (canonical Part 2 column name), plus monetary fields as exact decimals.
+    """
+
+    id: uuid.UUID
+    status: OrderStatus
+    order_status: OrderStatus
+    payment_status: PaymentStatus = PaymentStatus.PENDING
+    customer_user_id: uuid.UUID
+    restaurant_id: uuid.UUID
+    restaurant_name: str
+    assigned_rider_id: uuid.UUID | None = None
+    subtotal: Decimal
+    delivery_fee: Decimal
+    total: Decimal
+    delivery_address: str
+    delivery_latitude: Decimal
+    delivery_longitude: Decimal
+    items: list[OrderItemResponse]
+    status_history: list[OrderStatusHistoryResponse] = Field(default_factory=list)
+    allowed_next_statuses: list[OrderStatus] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaginatedOrdersResponse(BaseModel):
+    """Paginated listing of orders."""
+
+    items: list[OrderDetailResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

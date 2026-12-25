@@ -30,6 +30,22 @@ class AppException(Exception):
         self.details = details or []
 
 
+class BadRequestError(AppException):
+    """Raised when a client request is missing required headers or violates rules."""
+
+    def __init__(
+        self,
+        message: str = "Bad request",
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="BAD_REQUEST",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            details=details,
+        )
+
+
 class NotFoundError(AppException):
     """Raised when a requested resource cannot be found."""
 

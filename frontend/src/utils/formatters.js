@@ -1,0 +1,38 @@
+export function formatCurrency(value) {
+  const num = Number(value);
+  if (Number.isNaN(num)) return '₹0.00';
+  return `₹${num.toFixed(2)}`;
+}
+
+export function formatOrderStatus(status) {
+  if (!status) return 'Unknown';
+  return String(status)
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function getStatusBadgeTone(status) {
+  switch (String(status || '').toLowerCase()) {
+    case 'confirmed':
+    case 'preparing':
+      return 'info';
+    case 'ready_for_pickup':
+    case 'delivered':
+      return 'success';
+    case 'cancelled':
+      return 'danger';
+    case 'pending':
+    case 'assigned':
+    case 'picked_up':
+    case 'in_transit':
+    default:
+      return 'warning';
+  }
+}
+
+export function formatDateTime(isoString) {
+  if (!isoString) return '—';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toLocaleString();
+}

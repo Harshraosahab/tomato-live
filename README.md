@@ -278,10 +278,19 @@ alembic downgrade base
 alembic upgrade head --sql
 ```
 
+Implemented in Part 3:
+- Argon2id password hashing + HS256 JWT authentication (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`).
+- Reusable role-based authorization dependencies (`get_current_user`, `require_roles`, role helpers) and frontend `AuthContext` + enforced `ProtectedRoute`.
+
+Implemented in Part 4:
+- Public restaurant & menu read APIs: `GET /api/restaurants`, `GET /api/restaurants/{restaurant_id}/menu`.
+- Order creation (`POST /api/orders`, `CUSTOMER` only) using authoritative database `MenuItem.price`, exact `Decimal` arithmetic, and mandatory per-customer `Idempotency-Key` backed by `IdempotencyRecord` + unique constraints.
+- Centralized order state machine (`POST /api/orders/{order_id}/status`, `RESTAURANT` owner or `ADMIN`) with atomic conditional updates and `OrderStatusHistory` audit logs.
+- Role-scoped order retrieval (`GET /api/orders`, `GET /api/orders/{order_id}`) with pagination and `404` concealment for inaccessible orders.
+- Customer ordering UI (restaurant discovery, menu, cart with single-restaurant guard, idempotent checkout retry key reuse, order list, order details with status timeline) and restaurant incoming-order management UI.
+
 Not yet implemented (planned for future parts):
-- JWT authentication, RBAC authorization, and registration backend.
-- Order creation and order state machine APIs.
-- Payment processing and webhook signature verification.
+- Payment processing and webhook signature verification (Part 5).
 - Rider location updates, Redis GEO, background dispatch queues, concurrency-safe rider assignment.
 - WebSocket/SSE live tracking and ETA calculation.
 - AI support assistant, smart order batching, surge-aware dispatch, rate limiting, SLA priority dispatch, and full admin analytics.

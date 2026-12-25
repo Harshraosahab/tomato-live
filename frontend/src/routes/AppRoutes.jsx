@@ -39,10 +39,34 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/dashboard/customer/restaurants/:restaurantId"
+        element={
+          <ProtectedRoute allowedRoles={['customer']}>
+            <CustomerDashboard section="menu" />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/dashboard/customer/cart"
+        element={
+          <ProtectedRoute allowedRoles={['customer']}>
+            <CustomerDashboard section="cart" />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/dashboard/customer/orders"
         element={
           <ProtectedRoute allowedRoles={['customer']}>
             <CustomerDashboard section="orders" />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/dashboard/customer/orders/:orderId"
+        element={
+          <ProtectedRoute allowedRoles={['customer']}>
+            <CustomerDashboard section="orderDetail" />
           </ProtectedRoute>
         }
       />

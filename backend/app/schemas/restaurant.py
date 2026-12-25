@@ -32,6 +32,14 @@ class RestaurantResponse(RestaurantBase):
     updated_at: datetime
 
 
+class PaginatedRestaurantsResponse(BaseModel):
+    items: list[RestaurantResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 class MenuItemBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
     description: str | None = None
@@ -50,3 +58,8 @@ class MenuItemResponse(MenuItemBase):
     restaurant_id: uuid.UUID
     created_at: datetime
     updated_at: datetime
+
+
+class RestaurantMenuResponse(BaseModel):
+    restaurant: RestaurantResponse
+    items: list[MenuItemResponse]

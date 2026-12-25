@@ -269,3 +269,37 @@ erDiagram
 - `dispatch_offer_status_enum`: `pending`, `accepted`, `rejected`, `expired`, `cancelled`
 - `webhook_processing_status_enum`: `pending`, `processed`, `failed`, `ignored`
 - `conversation_status_enum`: `open`, `resolved`, `closed`
+
+---
+
+## Order Management, State Machine & Idempotency (Part 4)
+
+### Order State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> confirmed: Restaurant / Admin
+    pending --> cancelled: Restaurant / Admin
+    confirmed --> preparing: Restaurant / Admin
+    confirmed --> cancelled: Restaurant / Admin
+    preparing --> ready_for_pickup: Restaurant / Admin
+    preparing --> cancelled: Restaurant / Admin
+    ready_for_pickup --> assigned: Reserved (Dispatch)
+    assigned --> picked_up: Reserved (Rider)
+    picked_up --> in_transit: Reserved (Rider)
+    in_transit --> delivered: Reserved (Rider)
+    delivered --> [*]
+    cancelled --> [*]
+```
+
+Only `pending -> confirmed|cancelled`, `confirmed -> preparing|cancelled`, and `preparing -> ready_for_pickup|cancelled` are permitted via `POST /api/orders/{order_id}/status` in Part 4. Invalid or reserved transitions return `HTTP 409 Conflict`. Every successful update runs inside a transaction using `SELECT ... FOR UPDATE` (on PostgreSQL) plus a conditional atomic `UPDATE orders ... WHERE id = :id AND order_status = :expected` and inserts an immutable `OrderStatusHistory` row.
+
+### Idempotency Design (`POST /api/orders`)
+
+1. Client sends required `Idempotency-Key` header scoped to `(authenticated customer user_id, idempotency_key)`.
+2. Backend computes a deterministic SHA-256 `request_fingerprint` over canonical JSON (`operation`, `restaurant_id`, aggregated sorted `items`, `delivery_address`, normalized `delivery_latitude` and `delivery_longitude`).
+3. If the key already exists with a **matching** fingerprint, the stored JSON response is replayed (`HTTP 200`, `X-Idempotent-Replay: true`) without creating another order.
+4. If the key already exists with a **different** fingerprint, the backend returns `HTTP 409 Conflict`.
+5. On a new request, `Order`, `OrderItem`s, initial `OrderStatusHistory`, and `IdempotencyRecord` are committed in **one atomic database transaction**. Failed validations roll back completely so no misleading idempotency record remains.
+6. Simultaneous duplicate requests are serialized by PostgreSQL unique constraints (`uq_idempotency_records_user_id_idempotency_key` and `uq_orders_customer_user_id_idempotency_key`); losing transactions roll back and replay the winning response.

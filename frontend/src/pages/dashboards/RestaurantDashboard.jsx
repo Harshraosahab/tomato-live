@@ -7,9 +7,8 @@ import {
 } from 'lucide-react';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { Alert } from '../../components/ui/Alert';
-import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import styles from './DashboardContent.module.css';
+import { RestaurantOrdersView } from './RestaurantOrdersView';
 
 const NAV_ITEMS = [
   { label: 'Overview', to: '/dashboard/restaurant', icon: LayoutDashboard, end: true },
@@ -22,48 +21,37 @@ const NAV_ITEMS = [
 const SECTIONS = {
   overview: {
     title: 'Restaurant Dashboard',
-    subtitle: 'Manage incoming order requests, preparation queues, and rider handoffs.',
-    icon: ChefHat,
-    emptyTitle: 'Kitchen workspace awaiting order backend',
-    emptyDescription:
-      'Once restaurant authentication and order lifecycle APIs are added, incoming orders and preparation controls will appear in this console.',
+    subtitle: 'Manage incoming order requests and advance kitchen preparation states.',
   },
   orders: {
     title: 'Incoming Orders',
-    subtitle: 'Accept or reject newly placed customer orders.',
-    icon: ClipboardList,
-    emptyTitle: 'No incoming orders',
-    emptyDescription:
-      'Order intake endpoints are not built in Part 1. No synthetic orders are displayed.',
+    subtitle: 'Confirm, prepare, mark ready for pickup, or cancel your restaurant orders.',
   },
   kitchen: {
     title: 'Kitchen Preparation Queue',
-    subtitle: 'Advance orders from accepted to preparing and ready-for-pickup.',
-    icon: ChefHat,
-    emptyTitle: 'Preparation queue is empty',
-    emptyDescription:
-      'State-machine transitions and automated dispatch triggers will connect here in future parts.',
+    subtitle: 'Advance active orders through preparation milestones.',
   },
   menu: {
     title: 'Menu Management',
     subtitle: 'Create and maintain dishes, pricing, and item availability.',
     icon: Utensils,
-    emptyTitle: 'Menu catalog not implemented yet',
+    emptyTitle: 'Menu administration not implemented in Part 4',
     emptyDescription:
-      'CRUD management for restaurant menu items will be introduced alongside PostgreSQL domain models.',
+      'Menu CRUD management is reserved for a later part. Menu items are currently read directly from PostgreSQL.',
   },
   settings: {
     title: 'Store Settings',
     subtitle: 'Operating hours, pickup coordinates, and preparation lead times.',
     icon: Settings,
-    emptyTitle: 'Store configuration unavailable',
+    emptyTitle: 'Store settings not implemented in Part 4',
     emptyDescription:
-      'Store profile persistence and RBAC permissions will be wired after authentication is implemented.',
+      'Restaurant configuration endpoints will be introduced in an upcoming part.',
   },
 };
 
 export function RestaurantDashboard({ section = 'overview' }) {
   const view = SECTIONS[section] || SECTIONS.overview;
+  const showOrders = section === 'overview' || section === 'orders' || section === 'kitchen';
 
   return (
     <DashboardLayout
@@ -72,41 +60,20 @@ export function RestaurantDashboard({ section = 'overview' }) {
       pageSubtitle={view.subtitle}
       navItems={NAV_ITEMS}
     >
-      <Alert tone="info" title="Restaurant modules pending (Part 4+)">
-        Your restaurant session is authenticated. Order management and kitchen workflow APIs
-        will be connected in upcoming parts.
-      </Alert>
-
-      <EmptyState
-        icon={view.icon}
-        title={view.emptyTitle}
-        description={view.emptyDescription}
-      />
-
-      {section === 'overview' && (
-        <div className={styles.introGrid}>
-          <Card padding="sm" className={styles.moduleCard}>
-            <span className={styles.moduleLabel}>Upcoming Module</span>
-            <h3 className={styles.moduleTitle}>Order State Transitions</h3>
-            <p className={styles.moduleNote}>
-              Strict transition checks from PLACED to READY_FOR_PICKUP.
-            </p>
-          </Card>
-          <Card padding="sm" className={styles.moduleCard}>
-            <span className={styles.moduleLabel}>Upcoming Module</span>
-            <h3 className={styles.moduleTitle}>Dispatch Triggers</h3>
-            <p className={styles.moduleNote}>
-              Enqueue background rider matching as soon as food is confirmed.
-            </p>
-          </Card>
-          <Card padding="sm" className={styles.moduleCard}>
-            <span className={styles.moduleLabel}>Upcoming Module</span>
-            <h3 className={styles.moduleTitle}>Prep Time Tracking</h3>
-            <p className={styles.moduleNote}>
-              Feed real kitchen estimates into upcoming ETA calculation services.
-            </p>
-          </Card>
-        </div>
+      {showOrders ? (
+        <>
+          <Alert tone="info" title="Order management live (Part 4)">
+            Only orders belonging to your restaurant are displayed. Status transitions
+            are validated by the backend state machine and logged to OrderStatusHistory.
+          </Alert>
+          <RestaurantOrdersView />
+        </>
+      ) : (
+        <EmptyState
+          icon={view.icon}
+          title={view.emptyTitle}
+          description={view.emptyDescription}
+        />
       )}
     </DashboardLayout>
   );

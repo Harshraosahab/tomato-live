@@ -1,8 +1,11 @@
 """Application-wide constants."""
 
+from decimal import Decimal
+
 API_V1_PREFIX = "/api/v1"
 SERVICE_DESCRIPTION = "Order Dispatch and Live Tracking Backend"
-PART_STATUS = "Part 1 - Foundation Initialized"
+PART_STATUS = "Part 4 - Order Management, State Machine & Idempotency"
+DEFAULT_DELIVERY_FEE = Decimal("40.00")
 
 HTTP_STATUS_ERROR_CODES = {
     400: "BAD_REQUEST",

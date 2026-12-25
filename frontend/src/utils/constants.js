@@ -3,6 +3,10 @@ export const API_BASE_URL =
 
 export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
 export const AUTH_API_BASE_URL = `${API_ORIGIN}/api/auth`;
+export const RESTAURANTS_API_BASE_URL = `${API_ORIGIN}/api/restaurants`;
+export const ORDERS_API_BASE_URL = `${API_ORIGIN}/api/orders`;
+
+export const ESTIMATED_DELIVERY_FEE = 40;
 
 export const TOKEN_STORAGE_KEY = 'tomato_live_access_token';
 
