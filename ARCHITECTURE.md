@@ -79,4 +79,193 @@ Organized into clear, single-responsibility layers under `backend/app/`:
 
 ## Alembic Migration Foundation
 
-`backend/alembic/env.py` reads `DATABASE_URL` directly from `app.config.settings.get_settings()` (escaping `%` for `ConfigParser` safety) and binds `target_metadata = Base.metadata` from `app.models`. Future parts only need to define ORM models under `app/models/` and import them in `app/models/__init__.py` before running `alembic revision --autogenerate`.
+`backend/alembic/env.py` reads `DATABASE_URL` directly from `app.config.settings.get_settings()` (escaping `%` for `ConfigParser` safety) and binds `target_metadata = Base.metadata` from `app.models`. All 13 domain models are imported and registered in `backend/app/models/__init__.py`.
+
+Initial migration revision: `0001_initial_schema` (`backend/alembic/versions/0001_initial_schema.py`).
+
+---
+
+## Database Architecture & Entity-Relationship Diagram (Part 2)
+
+```mermaid
+erDiagram
+    users ||--o{ restaurants : "owns (owner_user_id)"
+    users ||--o| rider_profiles : "has profile (user_id)"
+    users ||--o{ orders : "places (customer_user_id)"
+    users ||--o{ order_status_history : "changes (changed_by_user_id)"
+    users ||--o{ idempotency_records : "scopes (user_id)"
+    users ||--o{ support_conversations : "opens (customer_user_id)"
+
+    restaurants ||--o{ menu_items : "offers (restaurant_id)"
+    restaurants ||--o{ orders : "fulfills (restaurant_id)"
+
+    rider_profiles ||--o{ orders : "delivers (assigned_rider_id)"
+    rider_profiles ||--o{ rider_locations : "reports (rider_id)"
+    rider_profiles ||--o{ dispatch_offers : "receives (rider_id)"
+
+    orders ||--o{ order_items : "contains (order_id)"
+    menu_items ||--o{ order_items : "referenced by (menu_item_id)"
+    orders ||--o{ payments : "paid via (order_id)"
+    orders ||--o{ order_status_history : "tracks (order_id)"
+    orders ||--o{ dispatch_offers : "dispatched via (order_id)"
+    orders ||--o{ support_conversations : "linked to (order_id)"
+
+    users {
+        uuid id PK
+        string full_name
+        string email UK
+        string phone_number
+        string password_hash
+        enum role
+        enum account_status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    restaurants {
+        uuid id PK
+        uuid owner_user_id FK
+        string name
+        numeric latitude
+        numeric longitude
+        enum operating_status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    rider_profiles {
+        uuid id PK
+        uuid user_id FK
+        enum vehicle_type
+        enum availability_status
+        int max_order_capacity
+        int current_active_order_count
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    menu_items {
+        uuid id PK
+        uuid restaurant_id FK
+        string name
+        numeric price
+        bool is_available
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    orders {
+        uuid id PK
+        uuid customer_user_id FK
+        uuid restaurant_id FK
+        uuid assigned_rider_id FK
+        enum order_status
+        numeric subtotal
+        numeric delivery_fee
+        numeric total
+        string idempotency_key
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    order_items {
+        uuid id PK
+        uuid order_id FK
+        uuid menu_item_id FK
+        int quantity
+        numeric unit_price
+        numeric item_subtotal
+    }
+    payments {
+        uuid id PK
+        uuid order_id FK
+        string payment_provider
+        string provider_transaction_id UK
+        numeric amount
+        enum payment_status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    order_status_history {
+        uuid id PK
+        uuid order_id FK
+        enum previous_status
+        enum new_status
+        uuid changed_by_user_id FK
+        timestamptz created_at
+    }
+    rider_locations {
+        uuid id PK
+        uuid rider_id FK
+        numeric latitude
+        numeric longitude
+        timestamptz recorded_at
+    }
+    dispatch_offers {
+        uuid id PK
+        uuid order_id FK
+        uuid rider_id FK
+        enum offer_status
+        timestamptz expires_at
+        timestamptz accepted_at
+        timestamptz created_at
+    }
+    idempotency_records {
+        uuid id PK
+        uuid user_id FK
+        string idempotency_key
+        string request_fingerprint
+        jsonb stored_response
+        timestamptz created_at
+    }
+    webhook_events {
+        uuid id PK
+        string provider_event_id UK
+        string event_type
+        enum processing_status
+        jsonb payload
+        timestamptz created_at
+        timestamptz processed_at
+    }
+    support_conversations {
+        uuid id PK
+        uuid customer_user_id FK
+        uuid order_id FK
+        enum conversation_status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+```
+
+### Table Responsibilities
+
+| Table | Responsibility |
+|-------|----------------|
+| `users` | Accounts for `customer`, `restaurant`, `rider`, and `admin` roles with hashed passwords and unique emails. |
+| `restaurants` | Partner stores with location coordinates (`Numeric(9, 6)`) and operating status. |
+| `rider_profiles` | One-to-one rider profile storing vehicle type, availability, and order capacity limits. |
+| `menu_items` | Purchasable dishes owned by restaurants with exact decimal pricing. |
+| `orders` | Core order record with pricing snapshot, delivery coordinates, rider assignment, and per-customer idempotency key. |
+| `order_items` | Line items capturing point-in-time `unit_price`, `quantity`, and `item_subtotal`. |
+| `payments` | Payment attempt/settlement records linked to orders with unique non-null provider transaction IDs. |
+| `order_status_history` | Append-only audit log of order status transitions and actor attribution. |
+| `rider_locations` | Time-series GPS coordinate samples for riders. |
+| `dispatch_offers` | Time-bounded delivery offers sent to riders with expiry and acceptance timestamps. |
+| `idempotency_records` | Per-user request idempotency keys, request fingerprints, and stored JSONB responses. |
+| `webhook_events` | Inbound webhook ledger deduplicated by unique `provider_event_id`. |
+| `support_conversations` | Customer support threads optionally linked to an order. |
+
+### Key Constraints & Indexes
+
+- **Unique:** `users.email`, `rider_profiles.user_id`, `payments.provider_transaction_id` (nullable — multiple NULLs allowed in PostgreSQL), `webhook_events.provider_event_id`, `(orders.customer_user_id, orders.idempotency_key)`, `(idempotency_records.user_id, idempotency_records.idempotency_key)`.
+- **Check constraints:** positive menu price (`price > 0`), positive payment amount (`amount > 0`), positive order item quantity/price/subtotal and `item_subtotal = unit_price * quantity`, non-negative order financials and `total = subtotal + delivery_fee`, rider capacity (`max_order_capacity >= 1`, `0 <= current_active_order_count <= max_order_capacity`), valid latitude (`-90..90`) / longitude (`-180..180`), and chronological timestamps (`accepted_at >= created_at`, `processed_at >= created_at`).
+- **Delete behavior:** `RESTRICT` on core history references (`orders.customer_user_id`, `orders.restaurant_id`, `order_items.menu_item_id`, `payments.order_id`, `restaurants.owner_user_id`, `support_conversations.customer_user_id`); `SET NULL` on optional references (`orders.assigned_rider_id`, `order_status_history.changed_by_user_id`, `support_conversations.order_id`); `CASCADE` on owned child records (`menu_items`, `order_items`, `order_status_history`, `dispatch_offers`, `rider_profiles`, `rider_locations`, `idempotency_records`).
+- **Composite indexes:** `ix_menu_items_restaurant_available`, `ix_orders_status_created_at`, `ix_orders_restaurant_status`, `ix_orders_customer_created_at`, `ix_order_status_history_order_created_at`, `ix_rider_locations_rider_recorded_at`, `ix_dispatch_offers_order_status`, `ix_dispatch_offers_rider_status`, `ix_support_conversations_customer_status`.
+
+### PostgreSQL Enum Types
+
+- `user_role_enum`: `customer`, `restaurant`, `rider`, `admin`
+- `account_status_enum`: `active`, `inactive`, `suspended`
+- `restaurant_operating_status_enum`: `open`, `closed`, `paused`
+- `vehicle_type_enum`: `bicycle`, `scooter`, `motorcycle`, `car`
+- `rider_availability_enum`: `available`, `busy`, `offline`
+- `order_status_enum`: `pending`, `confirmed`, `preparing`, `ready_for_pickup`, `assigned`, `picked_up`, `in_transit`, `delivered`, `cancelled`
+- `payment_status_enum`: `pending`, `successful`, `failed`, `refunded`
+- `dispatch_offer_status_enum`: `pending`, `accepted`, `rejected`, `expired`, `cancelled`
+- `webhook_processing_status_enum`: `pending`, `processed`, `failed`, `ignored`
+- `conversation_status_enum`: `open`, `resolved`, `closed`

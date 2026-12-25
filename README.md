@@ -240,20 +240,47 @@ All error responses follow a uniform JSON contract without exposing internal tra
 
 ---
 
-## Current Implementation Status (Part 1)
+## Current Implementation Status (Part 2)
 
-Implemented:
+Implemented in Part 1:
 - Complete modular frontend & backend folder structure.
 - FastAPI app factory, lifespan management, structured JSON logging, correlation ID middleware, CORS, centralized error handlers, API v1 routing.
 - SQLAlchemy 2.0 pooled engine, session dependency injection, `Base` metadata naming conventions, Alembic configuration.
 - Redis client lifecycle and real `PING` readiness check.
 - React 19 + Vite landing page, login UI, registration UI with role selector and client-side validation, 4 responsive dashboard shells with honest empty states, reusable UI kit, live backend health badge powered by Axios.
-- Pytest test suite and Vite production build.
+
+Implemented in Part 2:
+- 13 SQLAlchemy 2.0 ORM models (`users`, `restaurants`, `rider_profiles`, `menu_items`, `orders`, `order_items`, `payments`, `order_status_history`, `rider_locations`, `dispatch_offers`, `idempotency_records`, `webhook_events`, `support_conversations`) with UUID primary keys, `Numeric` decimal monetary fields, timezone-aware timestamps, foreign keys, delete behaviors, check constraints, unique constraints, and composite indexes.
+- Reusable PostgreSQL native enums (`UserRole`, `OrderStatus`, `PaymentStatus`, `RiderAvailability`, `DispatchOfferStatus`, plus supporting status enums).
+- Initial Alembic migration `0001_initial_schema` with full `upgrade()` and `downgrade()` including PostgreSQL enum lifecycle.
+- Pydantic v2 request/response schemas (`from_attributes=True`) in `backend/app/schemas/` (no API endpoints implemented yet).
+- Expanded Pytest suite covering models, relationships, constraints, enums, decimal precision, timestamps, Pydantic schemas, and Alembic migrations.
+
+### Alembic Migration Commands (Windows PowerShell)
+
+Ensure `backend\.env` exists with your local PostgreSQL `DATABASE_URL`:
+
+```powershell
+cd backend
+.\venv\Scripts\Activate.ps1
+
+# Apply all migrations to PostgreSQL
+alembic upgrade head
+
+# Check current revision
+alembic current
+
+# Roll back one revision (or back to base)
+alembic downgrade -1
+alembic downgrade base
+
+# Preview SQL without executing
+alembic upgrade head --sql
+```
 
 Not yet implemented (planned for future parts):
 - JWT authentication, RBAC authorization, and registration backend.
-- Database domain models and Alembic migrations.
-- Order creation and order state machine.
+- Order creation and order state machine APIs.
 - Payment processing and webhook signature verification.
 - Rider location updates, Redis GEO, background dispatch queues, concurrency-safe rider assignment.
 - WebSocket/SSE live tracking and ETA calculation.
