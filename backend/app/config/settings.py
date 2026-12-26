@@ -344,6 +344,29 @@ class Settings(BaseSettings):
     rate_limit_general_anon_per_min: int = Field(
         default=60, ge=1, le=10000, alias="RATE_LIMIT_GENERAL_ANON_PER_MIN"
     )
+    # Part 14: SLA-Aware Priority Dispatch (priority only; NEVER changes customer pricing)
+    sla_priority_enabled: bool = Field(default=False, alias="SLA_PRIORITY_ENABLED")
+    sla_default_preparation_minutes: int = Field(
+        default=20, ge=1, le=180, alias="SLA_DEFAULT_PREPARATION_MINUTES"
+    )
+    sla_default_delivery_minutes: int = Field(
+        default=30, ge=1, le=240, alias="SLA_DEFAULT_DELIVERY_MINUTES"
+    )
+    sla_critical_threshold_minutes: int = Field(
+        default=5, ge=1, le=60, alias="SLA_CRITICAL_THRESHOLD_MINUTES"
+    )
+    sla_high_threshold_minutes: int = Field(
+        default=10, ge=1, le=120, alias="SLA_HIGH_THRESHOLD_MINUTES"
+    )
+    sla_medium_threshold_minutes: int = Field(
+        default=20, ge=1, le=180, alias="SLA_MEDIUM_THRESHOLD_MINUTES"
+    )
+    sla_max_priority_boost: float = Field(
+        default=5.0, ge=0.5, le=20.0, alias="SLA_MAX_PRIORITY_BOOST"
+    )
+    sla_priority_refresh_seconds: int = Field(
+        default=30, ge=5, le=600, alias="SLA_PRIORITY_REFRESH_SECONDS"
+    )
     eval_actors_enabled: bool = Field(default=False, alias="EVAL_ACTORS_ENABLED")
 
     # CORS

@@ -507,5 +507,28 @@ Implemented in Part 13 (Optional Bonus — enabled by default outside `ENVIRONME
 | `RATE_LIMIT_GENERAL_AUTH_PER_MIN` | `120` | Other authenticated endpoints (per user) |
 | `RATE_LIMIT_GENERAL_ANON_PER_MIN` | `60` | Other anonymous endpoints (per IP) |
 
+Implemented in Part 14 (Optional Bonus — disabled by default):
+- **SLA-Aware Priority Dispatch (`app/services/sla_service.py`, zero DB migrations):**
+  - Prioritizes dispatch work based on deadline risk without modifying customer totals, delivery fees, or payment amounts.
+  - Legacy fallback deadline derived cleanly in UTC: `Order.created_at + SLA_DEFAULT_PREPARATION_MINUTES + SLA_DEFAULT_DELIVERY_MINUTES` (missing timestamps yield `UNKNOWN`, never fabricated breaches).
+  - Risk levels: `NORMAL`, `MEDIUM`, `HIGH`, `CRITICAL`, `BREACHED`, `UNKNOWN`, `NOT_APPLICABLE`.
+  - Bounded deterministic priority combining `surge_component + sla_component + aging_boost` (strictly finite, clamped `[0.0, 25.0]`), supporting all 4 combinations of `SLA_PRIORITY_ENABLED` × `SURGE_DISPATCH_ENABLED`.
+  - Batch compatibility guard rejects candidate batches whose projected straight-line route duration would breach an order's SLA deadline when `SLA_PRIORITY_ENABLED=true`.
+- **Admin SLA APIs (ADMIN only, zero customer PII):**
+  - `GET /api/admin/dispatch/sla-metrics`
+  - `GET /api/admin/dispatch/sla-orders` (paginated)
+  - `GET /api/admin/dispatch/sla-orders/{order_id}`
+- **Admin Dashboard UI (`AdminSlaMonitorView.jsx`):** Mounted alongside surge monitoring at `/dashboard/admin/dispatch`.
+
+### Part 14 Environment Variables (`backend/.env.example`)
+- `SLA_PRIORITY_ENABLED=false`
+- `SLA_DEFAULT_PREPARATION_MINUTES=20`
+- `SLA_DEFAULT_DELIVERY_MINUTES=30`
+- `SLA_CRITICAL_THRESHOLD_MINUTES=5`
+- `SLA_HIGH_THRESHOLD_MINUTES=10`
+- `SLA_MEDIUM_THRESHOLD_MINUTES=20`
+- `SLA_MAX_PRIORITY_BOOST=5.0`
+- `SLA_PRIORITY_REFRESH_SECONDS=30`
+
 Not yet implemented (planned for future parts):
-- SLA priority dispatch and full admin analytics (Part 14+).
+- Full admin dashboard expansion, final deployment, and submission packaging (Part 15).

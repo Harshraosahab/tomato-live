@@ -480,18 +480,30 @@ def prioritize_dispatch_jobs(
     settings: Settings,
     now: datetime | None = None,
 ) -> list[tuple[str, dict[str, str]]]:
-    """Sort fetched dispatch jobs by bounded surge multiplier + waiting-time aging.
+    """Sort fetched dispatch jobs by bounded Surge + SLA priority + waiting-time aging.
 
-    No-op when `SURGE_DISPATCH_ENABLED=false` or `len(jobs) <= 1`.
+    Supports all 4 combinations of `SURGE_DISPATCH_ENABLED` and `SLA_PRIORITY_ENABLED`.
+    No-op when both flags are False or `len(jobs) <= 1`.
     """
-    if not settings.surge_dispatch_enabled or len(jobs) <= 1:
+    if (
+        (not settings.surge_dispatch_enabled and not settings.sla_priority_enabled)
+        or len(jobs) <= 1
+    ):
         return jobs
+
+    from app.services.sla_service import (
+        classify_sla_risk,
+        compute_combined_priority_score,
+        compute_preparation_delay_minutes,
+    )
 
     now_dt = _resolve_now(now)
     db = session_factory()
     try:
-        zones, _ = compute_surge_zones(db, redis, settings=settings, now=now_dt)
-        zone_map = {z.zone_id: z for z in zones}
+        zone_map: dict[str, SurgeZoneMetricsResponse] = {}
+        if settings.surge_dispatch_enabled:
+            zones, _ = compute_surge_zones(db, redis, settings=settings, now=now_dt)
+            zone_map = {z.zone_id: z for z in zones}
 
         order_ids: list[uuid.UUID] = []
         for _, fields in jobs:
@@ -522,20 +534,36 @@ def prioritize_dispatch_jobs(
         order = orders_by_id.get(oid)
         if order is None or order.restaurant is None:
             return (0.0, msg_id)
-        zid, _, _ = zone_key_for_coords(
-            float(order.restaurant.latitude),
-            float(order.restaurant.longitude),
-            settings.surge_zone_radius_km,
-        )
-        zone = zone_map.get(zid)
-        mult = zone.priority_multiplier if zone else 1.0
+
+        mult = 1.0
+        if settings.surge_dispatch_enabled:
+            zid, _, _ = zone_key_for_coords(
+                float(order.restaurant.latitude),
+                float(order.restaurant.longitude),
+                settings.surge_zone_radius_km,
+            )
+            zone = zone_map.get(zid)
+            mult = zone.priority_multiplier if zone else 1.0
+
         ref_time = _as_utc(order.updated_at or order.created_at) or now_dt
         wait_sec = max(0.0, (now_dt - ref_time).total_seconds())
-        score = compute_dispatch_priority_score(
-            priority_multiplier=mult,
-            wait_seconds=wait_sec,
-            settings=settings,
-        )
+
+        if settings.sla_priority_enabled:
+            risk, _, _, _, _ = classify_sla_risk(order, settings=settings, now=now_dt)
+            prep_delay = compute_preparation_delay_minutes(order, settings, now=now_dt)
+            score = compute_combined_priority_score(
+                sla_risk=risk,
+                wait_seconds=wait_sec,
+                prep_delay_minutes=prep_delay,
+                surge_multiplier=mult,
+                settings=settings,
+            )
+        else:
+            score = compute_dispatch_priority_score(
+                priority_multiplier=mult,
+                wait_seconds=wait_sec,
+                settings=settings,
+            )
         return (-score, msg_id)
 
     return sorted(jobs, key=_score_job)

@@ -14,6 +14,7 @@ import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { useBackendStatus } from '../../hooks/useBackendStatus';
 import { AdminSurgeMonitorView } from './AdminSurgeMonitorView';
+import { AdminSlaMonitorView } from './AdminSlaMonitorView';
 import styles from './DashboardContent.module.css';
 
 const NAV_ITEMS = [
@@ -160,7 +161,14 @@ export function AdminDashboard({ section = 'overview' }) {
         </>
       )}
 
-      {section === 'dispatch' && <AdminSurgeMonitorView />}
+      {section === 'dispatch' && (
+        <>
+          <AdminSurgeMonitorView />
+          <div style={{ marginTop: 20 }}>
+            <AdminSlaMonitorView />
+          </div>
+        </>
+      )}
 
       {view.emptyTitle && (
         <EmptyState

@@ -530,3 +530,17 @@ flowchart LR
 - **Middleware Order (`app/main.py`):** `RateLimitMiddleware` sits **inside** `RequestLoggingMiddleware` so `429`/`503` responses receive `X-Request-ID` and structured access logs.
 - **Identity & Proxy Security:** Valid signed JWTs use `user:<id>:<role>`; forged/expired tokens and login/registration routes use IP. `X-Forwarded-For` / `X-Real-IP` are ignored unless `RATE_LIMIT_TRUST_PROXY_HEADERS=true` and validated with `ipaddress.ip_address`.
 - **Failure Policy & Recovery:** Throttles Redis outage warnings (1 per 30s). `RATE_LIMIT_REDIS_FAIL_OPEN=true` permits traffic; `false` returns safe HTTP `503`. Recovers automatically once Redis returns. Zero database migrations required.
+
+---
+
+## SLA-Aware Priority Dispatch (Part 14 — Optional Bonus)
+
+- **Deadline & Risk Classification (`app/services/sla_service.py`, zero migrations):**
+  - Derives UTC-aware fallback deadline from `Order.created_at + SLA_DEFAULT_PREPARATION_MINUTES + SLA_DEFAULT_DELIVERY_MINUTES` (`None` / `UNKNOWN` if missing; `NOT_APPLICABLE` for terminal orders).
+  - `remaining_seconds = deadline - now_utc`: `<= 0` → `BREACHED`, `<= critical` → `CRITICAL`, `<= high` → `HIGH`, `<= medium` → `MEDIUM`, else `NORMAL`.
+- **Combined Priority Formula:**
+  - `surge_component = clamp(1.0, SURGE_MAX_PRIORITY_MULTIPLIER, mult)` if `SURGE_DISPATCH_ENABLED` else `1.0`.
+  - `sla_component = min(max_boost, max_boost * risk_fraction + prep_boost)` if `SLA_PRIORITY_ENABLED` else `0.0` (`BREACHED=0.90`, `CRITICAL=0.80`, `HIGH=0.55`, `MEDIUM=0.25`, `NORMAL=0.0`).
+  - `aging_boost = min(2.0, wait_seconds / SURGE_MAX_WAIT_SECONDS)`.
+  - `score = clamp(0.0, 25.0, surge_component + sla_component + aging_boost)` (finite, deterministic tie-break on message ID).
+- **Integrations:** Runs inside `prioritize_dispatch_jobs()` outside PostgreSQL locks (preserving Part 8 lock order, Part 7 outbox/recovery/30s expiry), and rejects batches in `try_create_and_assign_batch()` when projected approximate route duration exceeds any order's SLA deadline. Supports all combinations of SLA, Surge, and Batching flags.

@@ -320,6 +320,22 @@ def try_create_and_assign_batch(
             now=now_dt,
         )
         if route is not None:
+            # Part 14: Reject batches whose projected approximate route duration would breach SLA.
+            if settings.sla_priority_enabled:
+                from app.services.sla_service import check_batch_sla_compatibility
+
+                sla_ok, sla_reason = check_batch_sla_compatibility(
+                    group,
+                    estimated_route_minutes=route["estimated_completion_minutes"],
+                    settings=settings,
+                    now=now_dt,
+                )
+                if not sla_ok:
+                    logger.info(
+                        "Skipping candidate batch due to projected SLA violation",
+                        extra={"reason": sla_reason, "estimated_minutes": route["estimated_completion_minutes"]},
+                    )
+                    continue
             chosen_rider_id = profile.id
             chosen_route = route
             break
