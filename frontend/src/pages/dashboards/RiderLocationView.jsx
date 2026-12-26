@@ -96,6 +96,9 @@ export function RiderLocationView() {
 
   useEffect(() => {
     loadStatus();
+    const handleStatusChanged = () => loadStatus();
+    window.addEventListener('tomato:rider-status-changed', handleStatusChanged);
+    return () => window.removeEventListener('tomato:rider-status-changed', handleStatusChanged);
   }, [loadStatus]);
 
   // Reflect Permissions API state where supported by the browser.

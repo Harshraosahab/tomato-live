@@ -114,8 +114,8 @@ export function DashboardLayout({
             <button
               type="button"
               className={styles.iconBtn}
-              title="Notifications will be connected in an upcoming part"
-              aria-label="Notifications (not yet enabled)"
+              title="Notifications are not enabled in this workspace"
+              aria-label="Notifications (unavailable)"
             >
               <Bell size={18} />
             </button>

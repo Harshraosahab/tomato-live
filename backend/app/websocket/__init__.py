@@ -1,1 +1,1 @@
-"""Real-time streaming package (Part 9 Server-Sent Events order tracking)."""
+"""Real-time streaming package (Server-Sent Events order tracking)."""

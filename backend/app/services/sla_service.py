@@ -1,4 +1,4 @@
-"""Part 14 SLA-aware priority dispatch: deadline fallback, risk classification, and bounded scoring.
+"""SLA-aware priority dispatch: deadline fallback, risk classification, and bounded scoring.
 
 Important:
 - Changes DISPATCH PRIORITY ONLY — never modifies customer totals, delivery fees, or payments.

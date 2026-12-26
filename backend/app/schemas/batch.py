@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Part 11 smart order batching."""
+"""Pydantic v2 schemas for smart order batching."""
 
 import uuid
 from datetime import datetime

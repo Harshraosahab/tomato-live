@@ -90,6 +90,13 @@
   width: 100%;
 }
 
+.content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .spinner {
   width: 15px;
   height: 15px;

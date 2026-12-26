@@ -4,8 +4,16 @@ export function formatCurrency(value) {
   return `₹${num.toFixed(2)}`;
 }
 
+const STATUS_LABELS = {
+  ready_for_pickup: 'Ready for Pickup',
+  picked_up: 'Picked Up',
+  in_transit: 'In Transit',
+};
+
 export function formatOrderStatus(status) {
   if (!status) return 'Unknown';
+  const key = String(status).toLowerCase();
+  if (STATUS_LABELS[key]) return STATUS_LABELS[key];
   return String(status)
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase());

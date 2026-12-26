@@ -1,4 +1,4 @@
-"""DispatchBatch and DispatchBatchOrder ORM models for Part 11 smart order batching."""
+"""DispatchBatch and DispatchBatchOrder ORM models for smart order batching."""
 
 import uuid
 from datetime import datetime

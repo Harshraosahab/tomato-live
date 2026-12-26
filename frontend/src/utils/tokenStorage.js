@@ -3,7 +3,7 @@ import { TOKEN_STORAGE_KEY } from './constants';
 /**
  * Client-side JWT storage helper.
  *
- * Security note (Part 3):
+ * Security note:
  * Storing a JWT in localStorage allows persisting login across refreshes in
  * a decoupled SPA without cookies/CSRF setup. However, localStorage is
  * readable by JavaScript in the same origin, so XSS mitigation is critical.

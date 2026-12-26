@@ -128,7 +128,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 
 
 def _load_authorized_order(db: Session, *, order_id: uuid.UUID, actor: User) -> Order:
-    # Reuses Part 9's role-scoped authorization matrix (ADMIN any, CUSTOMER own else 404,
+    # Reuses the tracking role-scoped authorization matrix (ADMIN any, CUSTOMER own else 404,
     # RESTAURANT own else 404, RIDER assigned else 403).
     return authorize_order_tracking(db, order_id=order_id, actor=actor)
 

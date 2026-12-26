@@ -1,4 +1,4 @@
-"""Smart order batching API endpoints (Part 11)."""
+"""Smart order batching API endpoints."""
 
 import uuid
 from typing import Annotated

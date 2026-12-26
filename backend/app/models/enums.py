@@ -122,7 +122,7 @@ class ConversationStatus(StrEnum):
 
 
 class BatchStatus(StrEnum):
-    """Lifecycle states for a multi-order delivery batch (Part 11)."""
+    """Lifecycle states for a multi-order delivery batch."""
 
     CREATED = "created"
     ASSIGNED = "assigned"

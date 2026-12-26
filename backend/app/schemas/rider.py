@@ -30,7 +30,7 @@ class RiderProfileResponse(BaseModel):
 
 
 class RiderLocationCreate(BaseModel):
-    """Part 2 internal schema retained for compatibility with existing tests."""
+    """Internal rider schema retained for compatibility."""
 
     rider_id: uuid.UUID
     latitude: Decimal = Field(..., ge=Decimal("-90"), le=Decimal("90"))

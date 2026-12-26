@@ -11,7 +11,7 @@ export function NotFoundPage() {
         <h1 className={styles.title}>Page not found</h1>
         <p className={styles.description}>
           The route you requested does not exist in Tomato Live. Use the links below to
-          return to the landing page or open one of the dashboard shells.
+          return to the home page or open a workspace.
         </p>
         <div className={styles.actions}>
           <Link to="/">

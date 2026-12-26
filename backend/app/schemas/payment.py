@@ -48,7 +48,7 @@ class OrderPaymentsResponse(BaseModel):
 
 
 class WebhookEventData(BaseModel):
-    """Payload `data` object matching the AccioJob Round 2 contract.
+    """Payload `data` object for signed payment webhook events.
 
     Extra optional fields are accepted without becoming mandatory.
     """

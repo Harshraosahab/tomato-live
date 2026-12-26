@@ -312,7 +312,7 @@ def record_rider_location(
             status_code=503,
         ) from exc
 
-    # Part 9: Best-effort post-commit tracking events for THIS rider's active orders only.
+    # Best-effort post-commit tracking events for THIS rider's active orders only.
     # Suppresses redundant broadcasts when GPS coordinates are unchanged.
     try:
         from sqlalchemy.orm import selectinload

@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Part 7 background dispatch offers and actions."""
+"""Pydantic v2 schemas for background dispatch offers and actions."""
 
 import uuid
 from datetime import datetime

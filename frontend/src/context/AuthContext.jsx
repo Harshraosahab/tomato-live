@@ -20,7 +20,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     // Stateless JWT logout: removes client-side token only.
-    // Server-side token revocation/blocklisting is not implemented in Part 3.
+    // Server-side token revocation/blocklisting is not configured.
     clearStoredToken();
     setToken(null);
     setUser(null);

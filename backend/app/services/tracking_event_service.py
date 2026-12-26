@@ -195,7 +195,7 @@ def build_tracking_snapshot(
 
     eta = calculate_order_eta(order, rider_location, settings=settings, now=now_dt)
 
-    # Part 11: Attach privacy-safe batch info when this order belongs to a batch
+    # Attach privacy-safe batch info when this order belongs to a batch
     # (zero other customer PII, addresses, or unrelated order IDs).
     batch_info: dict[str, Any] | None = None
     try:

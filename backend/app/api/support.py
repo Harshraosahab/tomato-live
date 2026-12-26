@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/support", tags=["AI Support"])
     summary="Ask the data-grounded AI order support assistant",
     description=(
         "Answers order support questions (such as 'Where is my order?' or 'Why is my order late?') "
-        "using allowlisted, authorization-checked backend tools grounded in PostgreSQL and Part 9 "
+        "using allowlisted, authorization-checked backend tools grounded in PostgreSQL and real-time "
         "tracking/ETA data. Uses an external OpenAI-compatible LLM when `AI_API_KEY` is configured "
         "and falls back cleanly to a deterministic grounded engine otherwise."
     ),

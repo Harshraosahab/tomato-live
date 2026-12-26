@@ -60,9 +60,9 @@ const SECTIONS = {
     title: 'Payment History',
     subtitle: 'Verified payment records and transaction statuses.',
     icon: CreditCard,
-    emptyTitle: 'Payment processing not active yet',
+    emptyTitle: 'View payment details per order',
     emptyDescription:
-      'Payment processing and signed webhook verification are scheduled for Part 5.',
+      'A standalone payment ledger is not exposed. Open any order in My Orders to initiate, verify, or inspect its payment status.',
   },
   support: {
     title: 'AI Order Support',
@@ -97,7 +97,7 @@ export function CustomerDashboard({ section = 'overview' }) {
     >
       {section === 'overview' && (
         <>
-          <Alert tone="info" title="Ordering, payments & live tracking active (Parts 4–9)">
+          <Alert tone="info" title="Ordering, payments, tracking & support">
             Browse open restaurants, place idempotent orders, complete sandbox payments,
             and track live deliveries with SSE updates, OpenStreetMap, and approximate ETA.
           </Alert>

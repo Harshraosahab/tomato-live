@@ -4,13 +4,13 @@ Run independently from Uvicorn:
     cd backend
     .\\venv\\Scripts\\python.exe -m app.workers.dispatch_worker
 
-Responsibilities (Part 7):
+Responsibilities:
 - Ensure the durable Redis Stream consumer group exists on startup.
 - Expire unanswered delivery offers after `DISPATCH_OFFER_EXPIRY_SECONDS` (default 30s)
   and re-enqueue the order for the next eligible rider.
 - Reclaim idle/unacknowledged pending messages after worker crashes or restarts.
 - Consume new dispatch jobs via consumer group (`XREADGROUP`) and select the nearest
-  eligible rider via Part 6 `find_nearby_riders()`.
+  eligible rider via `find_nearby_riders()`.
 - Shut down cleanly on SIGINT / SIGTERM.
 """
 

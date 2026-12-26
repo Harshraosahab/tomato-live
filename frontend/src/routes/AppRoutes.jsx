@@ -21,7 +21,7 @@ export function AppRoutes() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 
-      {/* Customer dashboard routes (UI preview shell in Part 1) */}
+      {/* Customer dashboard routes */}
       <Route
         path="/dashboard/customer"
         element={
@@ -103,7 +103,7 @@ export function AppRoutes() {
         }
       />
 
-      {/* Restaurant dashboard routes (UI preview shell in Part 1) */}
+      {/* Restaurant dashboard routes */}
       <Route
         path="/dashboard/restaurant"
         element={
@@ -145,7 +145,7 @@ export function AppRoutes() {
         }
       />
 
-      {/* Rider dashboard routes (UI preview shell in Part 1) */}
+      {/* Rider dashboard routes */}
       <Route
         path="/dashboard/rider"
         element={
@@ -195,7 +195,7 @@ export function AppRoutes() {
         }
       />
 
-      {/* Admin dashboard routes (UI preview shell in Part 1) */}
+      {/* Admin dashboard routes */}
       <Route
         path="/dashboard/admin"
         element={

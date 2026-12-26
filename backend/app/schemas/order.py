@@ -52,7 +52,7 @@ class OrderCreateRequest(BaseModel):
 
 
 class OrderCreate(BaseModel):
-    """Part 2 internal schema retained for compatibility with existing tests."""
+    """Internal order schema retained for compatibility."""
 
     customer_user_id: uuid.UUID
     restaurant_id: uuid.UUID
@@ -88,7 +88,7 @@ class OrderStatusHistoryResponse(BaseModel):
 
 
 class OrderResponse(BaseModel):
-    """ORM-compatible base response retained for Part 2 tests."""
+    """ORM-compatible base order response schema."""
 
     model_config = ConfigDict(from_attributes=True)
 

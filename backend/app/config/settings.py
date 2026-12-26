@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         default=1.5, gt=0.1, le=30.0, alias="REDIS_SOCKET_TIMEOUT"
     )
 
-    # Future authentication & integration placeholders (unused in Part 1)
+    # Authentication & integration settings
     jwt_secret_key: str = Field(
         default="replace_with_a_secure_random_secret",
         alias="JWT_SECRET_KEY",
@@ -74,7 +74,7 @@ class Settings(BaseSettings):
         default=True,
         alias="RIDER_PRESENCE_SWEEPER_ENABLED",
     )
-    # Part 7: Background Dispatch Queue & Offers
+    # Background Dispatch Queue & Offers
     dispatch_stream_key: str = Field(
         default="dispatch:jobs",
         alias="DISPATCH_STREAM_KEY",
@@ -153,7 +153,7 @@ class Settings(BaseSettings):
         le=604800,
         alias="DISPATCH_EVENT_DEDUP_TTL_SECONDS",
     )
-    # Part 9: Real-Time Order Tracking (SSE) & ETA
+    # Real-Time Order Tracking (SSE) & ETA
     eta_average_speed_kmh: float = Field(
         default=25.0,
         gt=1.0,
@@ -182,7 +182,7 @@ class Settings(BaseSettings):
         default="order:tracking:",
         alias="TRACKING_CHANNEL_PREFIX",
     )
-    # Part 10: AI-Powered Order Support
+    # AI-Powered Order Support
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     ai_provider: str = Field(default="auto", alias="AI_PROVIDER")
     ai_model: str = Field(default="gpt-4o-mini", alias="AI_MODEL")
@@ -235,7 +235,7 @@ class Settings(BaseSettings):
         le=180,
         alias="DELAY_IN_TRANSIT_MINUTES",
     )
-    # Part 11: Smart Order Batching (optional bonus feature; off by default)
+    # Smart Order Batching (optional; disabled by default)
     batching_enabled: bool = Field(default=False, alias="BATCHING_ENABLED")
     batch_max_orders: int = Field(default=2, ge=2, le=5, alias="BATCH_MAX_ORDERS")
     batch_max_pickup_distance_km: float = Field(
@@ -262,7 +262,7 @@ class Settings(BaseSettings):
         le=1800,
         alias="BATCH_MAX_WAIT_SECONDS",
     )
-    # Part 12: Surge-Aware Dispatch (priority only; NEVER alters customer pricing)
+    # Surge-Aware Dispatch (priority only; NEVER alters customer pricing)
     surge_dispatch_enabled: bool = Field(default=False, alias="SURGE_DISPATCH_ENABLED")
     surge_zone_radius_km: float = Field(
         default=3.0,
@@ -312,7 +312,7 @@ class Settings(BaseSettings):
         le=3600,
         alias="SURGE_MAX_WAIT_SECONDS",
     )
-    # Part 13: Distributed API Rate Limiting (Redis/Memurai Lua atomic fixed window)
+    # Distributed API Rate Limiting (Redis/Memurai Lua atomic fixed window)
     rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
     rate_limit_redis_fail_open: bool = Field(default=True, alias="RATE_LIMIT_REDIS_FAIL_OPEN")
     rate_limit_trust_proxy_headers: bool = Field(
@@ -344,7 +344,7 @@ class Settings(BaseSettings):
     rate_limit_general_anon_per_min: int = Field(
         default=60, ge=1, le=10000, alias="RATE_LIMIT_GENERAL_ANON_PER_MIN"
     )
-    # Part 14: SLA-Aware Priority Dispatch (priority only; NEVER changes customer pricing)
+    # SLA-Aware Priority Dispatch (priority only; NEVER changes customer pricing)
     sla_priority_enabled: bool = Field(default=False, alias="SLA_PRIORITY_ENABLED")
     sla_default_preparation_minutes: int = Field(
         default=20, ge=1, le=180, alias="SLA_DEFAULT_PREPARATION_MINUTES"

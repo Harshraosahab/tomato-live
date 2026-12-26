@@ -25,39 +25,39 @@ import styles from './LandingPage.module.css';
 const FEATURES = [
   {
     icon: Server,
-    title: 'Modular FastAPI Backend',
+    title: 'Order Management & State Machine',
     description:
-      'Versioned /api/v1 endpoints with centralized configuration, dependency injection, structured JSON logging, and safe error envelopes.',
-  },
-  {
-    icon: Database,
-    title: 'PostgreSQL & Alembic Ready',
-    description:
-      'SQLAlchemy 2.0 pooled engine configuration and Alembic migration scaffolding prepared for upcoming domain schemas.',
-  },
-  {
-    icon: Radio,
-    title: 'Redis Readiness Layer',
-    description:
-      'Centralized Redis client lifecycle with real PING verification, ready for future geo-dispatch queues and caching.',
-  },
-  {
-    icon: MapPin,
-    title: 'Map & Tracking Prepared',
-    description:
-      'Leaflet and OpenStreetMap dependencies installed so live rider tracking can be introduced cleanly in later phases.',
+      'Idempotent order creation with server-calculated totals, strict lifecycle transitions, and full OrderStatusHistory audit logs.',
   },
   {
     icon: ShieldCheck,
-    title: 'Consistent Error Handling',
+    title: 'Signed Payment Verification',
     description:
-      'Centralized exception handlers return predictable JSON envelopes without exposing internal stack traces or secrets.',
+      'HMAC-SHA256 webhook verification with replay protection, timestamp validation, and mandatory payment gating before kitchen acceptance.',
+  },
+  {
+    icon: Radio,
+    title: 'Asynchronous Dispatch Engine',
+    description:
+      'PostgreSQL transactional outbox feeding a Redis Streams worker with 30-second rider offers, retries, dead-letter handling, and row-locked assignment.',
+  },
+  {
+    icon: MapPin,
+    title: 'Live Tracking & Approximate ETA',
+    description:
+      'Redis GEO rider tracking with 60-second staleness detection, authenticated Server-Sent Events with replay, and Leaflet map visualization.',
+  },
+  {
+    icon: Database,
+    title: 'AI Customer Support',
+    description:
+      'Role-scoped support assistant using allowlisted backend tools for order, payment, dispatch, and delay analysis with a deterministic fallback.',
   },
   {
     icon: Layers,
-    title: 'Role-Based Dashboard Shells',
+    title: 'Smart Dispatch & Rate Limiting',
     description:
-      'Dedicated responsive workspaces for Customers, Restaurants, Riders, and Admins with honest empty states.',
+      'Optional multi-order batching, surge-aware priority scoring, SLA risk monitoring, and atomic Redis Lua API rate limiting.',
   },
 ];
 
@@ -65,30 +65,30 @@ const HOW_IT_WORKS = [
   {
     step: '01',
     icon: UtensilsCrossed,
-    title: 'Customer Places Order',
+    title: 'Customer Places & Pays',
     description:
-      'Order intake, validation, and idempotent payment verification will connect customers directly to kitchens.',
+      'Customers browse open restaurants, submit idempotent orders, and verify payment through the signed webhook flow.',
   },
   {
     step: '02',
     icon: Store,
     title: 'Restaurant Prepares',
     description:
-      'Kitchen dashboards will accept incoming orders, track preparation milestones, and trigger pickup readiness.',
+      'Kitchen staff confirm paid orders, track preparation milestones, and mark orders ready to publish an atomic dispatch event.',
   },
   {
     step: '03',
     icon: Bike,
     title: 'Rider Dispatch & Tracking',
     description:
-      'Background dispatch queues and live location streams will assign nearby riders and broadcast real-time ETAs.',
+      'The background worker matches nearby active riders, manages 30-second offers, and streams live GPS and ETA updates over SSE.',
   },
   {
     step: '04',
     icon: Activity,
-    title: 'Admin Monitoring',
+    title: 'Operations Monitoring',
     description:
-      'Operations teams will monitor system readiness, delivery SLAs, and service health from one unified console.',
+      'Admins monitor service readiness, live platform counts, demand-vs-supply surge zones, and order SLA risk in real time.',
   },
 ];
 
@@ -111,14 +111,13 @@ export function LandingPage() {
       <section className={styles.hero}>
         <div className={`container ${styles.heroInner}`}>
           <div className={styles.heroCopy}>
-            <Badge tone="brand">Part 1 · Full-Stack Foundation</Badge>
+            <Badge tone="brand">Order Dispatch &amp; Live Tracking</Badge>
             <h1 className={styles.heroTitle}>
-              Reliable order dispatch and live tracking, built from the ground up.
+              Real-time order dispatch, tracking, and delivery operations.
             </h1>
             <p className={styles.heroSubtitle}>
-              Tomato Live is the full-stack platform foundation for coordinating customers,
-              restaurants, riders, and operations teams using React 19, FastAPI,
-              PostgreSQL, and Redis.
+              Tomato Live coordinates customers, restaurants, riders, and operations teams
+              using React 19, FastAPI, PostgreSQL, and Redis Streams.
             </p>
 
             <div className={styles.heroActions}>
@@ -235,11 +234,11 @@ export function LandingPage() {
       <section id="features" className={styles.section}>
         <div className="container">
           <div className={styles.sectionHeader}>
-            <Badge tone="neutral">Architecture Foundation</Badge>
-            <h2 className={styles.sectionTitle}>What is implemented in Part 1</h2>
+            <Badge tone="neutral">Core Capabilities</Badge>
+            <h2 className={styles.sectionTitle}>Built for reliable delivery workflows</h2>
             <p className={styles.sectionSubtitle}>
-              A clean, maintainable full-stack scaffold ready for authentication, order
-              state machines, payments, and live dispatch in subsequent parts.
+              End-to-end backend services and role-specific workspaces designed around
+              transactional integrity, concurrency safety, and real-time visibility.
             </p>
           </div>
 
@@ -261,11 +260,11 @@ export function LandingPage() {
       <section id="how-it-works" className={`${styles.section} ${styles.sectionMuted}`}>
         <div className="container">
           <div className={styles.sectionHeader}>
-            <Badge tone="neutral">Target Delivery Lifecycle</Badge>
-            <h2 className={styles.sectionTitle}>How Tomato Live will work</h2>
+            <Badge tone="neutral">Order Lifecycle</Badge>
+            <h2 className={styles.sectionTitle}>How Tomato Live works</h2>
             <p className={styles.sectionSubtitle}>
-              Planned end-to-end delivery flow across all four role workspaces (business
-              logic will be introduced in upcoming parts).
+              From order placement and payment verification through background dispatch,
+              live SSE tracking, and delivery confirmation.
             </p>
           </div>
 
@@ -289,32 +288,32 @@ export function LandingPage() {
         <div className="container">
           <Card padding="lg" className={styles.ctaCard}>
             <div className={styles.ctaText}>
-              <h2 className={styles.ctaTitle}>Start exploring the workspace shells</h2>
+              <h2 className={styles.ctaTitle}>Sign in to a role workspace</h2>
               <p className={styles.ctaDescription}>
-                Preview the login, registration, and role-specific dashboard interfaces.
-                No mock orders, fake riders, or synthetic analytics are displayed.
+                Access Customer ordering, Restaurant fulfillment, Rider dispatch, or Admin
+                operations using live PostgreSQL and Redis state.
               </p>
               <ul className={styles.ctaList}>
                 <li>
-                  <CheckCircle2 size={16} /> Honest empty states for upcoming modules
+                  <CheckCircle2 size={16} /> JWT authentication with role-based access control
                 </li>
                 <li>
-                  <CheckCircle2 size={16} /> Live Axios health checks to FastAPI
+                  <CheckCircle2 size={16} /> Live health probes to FastAPI, PostgreSQL, and Redis
                 </li>
                 <li>
-                  <CheckCircle2 size={16} /> Responsive desktop, tablet, and mobile layout
+                  <CheckCircle2 size={16} /> Responsive desktop, tablet, and mobile layouts
                 </li>
               </ul>
             </div>
             <div className={styles.ctaButtons}>
               <Link to="/register">
                 <Button variant="primary" size="lg" fullWidth>
-                  Create Account UI
+                  Create Account
                 </Button>
               </Link>
               <Link to="/login">
                 <Button variant="secondary" size="lg" fullWidth>
-                  Open Login UI
+                  Sign In
                 </Button>
               </Link>
             </div>

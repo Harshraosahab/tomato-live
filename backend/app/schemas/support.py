@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Part 10 AI-powered order support."""
+"""Pydantic v2 schemas for AI-powered order support."""
 
 import uuid
 from datetime import datetime

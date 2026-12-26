@@ -111,7 +111,7 @@ def create_order(
     description=(
         "`customer` receives only their own orders. "
         "`restaurant` receives only orders for restaurants they own. "
-        "`admin` receives all orders. `rider` receives HTTP 403 in Part 4."
+        "`admin` receives all orders. `rider` receives HTTP 403 on this collection endpoint."
     ),
     responses={
         status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},

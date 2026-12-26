@@ -1,4 +1,4 @@
-"""Part 12 surge-aware dispatch: demand/supply zones, Redis caching, and bounded priority scoring.
+"""Surge-aware dispatch: demand/supply zones, Redis caching, and bounded priority scoring.
 
 Important:
 - Changes DISPATCH ASSIGNMENT PRIORITY ONLY — never alters order totals or customer pricing.

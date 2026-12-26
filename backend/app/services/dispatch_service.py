@@ -1,4 +1,4 @@
-"""Part 7 rider selection, offer lifecycle, 30-second expiry, and dispatch processing."""
+"""Rider selection, offer lifecycle, 30-second expiry, and dispatch processing."""
 
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -126,7 +126,7 @@ def select_next_eligible_rider(
     settings: Settings,
     now: datetime | None = None,
 ) -> tuple[RiderProfile, float] | None:
-    """Select the nearest eligible rider using Part 6 Redis GEO (`find_nearby_riders`).
+    """Select the nearest eligible rider using Redis GEO (`find_nearby_riders`).
 
     Eligibility filters (all enforced authoritatively):
     - GPS presence is fresh/ONLINE within `rider_stale_after_seconds` (60s).
@@ -247,7 +247,7 @@ def _ordered_candidate_ids(
     settings: Settings,
     now_dt: datetime,
 ) -> list[tuple[uuid.UUID, float]]:
-    """Query Part 6 Redis GEO outside any DB lock and return nearest-first (rider_id, distance_km)."""
+    """Query Redis GEO outside any DB lock and return nearest-first (rider_id, distance_km)."""
     nearby = find_nearby_riders(
         redis,
         lat=restaurant_lat,
@@ -376,7 +376,7 @@ def process_dispatch_job(
         _mark_event_processed(redis, event_id, settings)
         return phase1_data
 
-    # --- Part 11: Optional smart order batching (falls back seamlessly to single-order dispatch) ---
+    # --- Optional smart order batching (falls back seamlessly to single-order dispatch) ---
     if settings.batching_enabled:
         from app.services.batch_service import try_create_and_assign_batch
 
@@ -886,7 +886,7 @@ def accept_rider_offer(
         },
     )
 
-    # Part 9: Immediate low-latency publish for ALREADY-COMMITTED tracking outbox row.
+    # Immediate low-latency publish for ALREADY-COMMITTED tracking outbox row.
     # If Redis is down or the process crashes here, dispatch_worker.py retries it safely.
     if redis is not None and settings is not None and tracking_event is not None:
         ev_id, ev_payload = tracking_event

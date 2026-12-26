@@ -120,7 +120,7 @@ def sandbox_simulate_payment(
     status_code=status.HTTP_200_OK,
     summary="Verified HMAC-SHA256 payment webhook receiver",
     description=(
-        "Official AccioJob Round 2 webhook contract. Verifies "
+        "Signed payment webhook receiver. Verifies "
         "`X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256>` using "
         "`HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, \"<t>.<raw_body>\")` with constant-time "
         "comparison and timestamp freshness check. Deduplicates events using `webhook_events.provider_event_id`."

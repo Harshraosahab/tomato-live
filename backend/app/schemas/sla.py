@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Part 14 SLA-aware priority dispatch monitoring."""
+"""Pydantic v2 schemas for SLA-aware priority dispatch monitoring."""
 
 import uuid
 from datetime import datetime

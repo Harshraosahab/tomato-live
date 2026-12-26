@@ -4,7 +4,7 @@ from app.models.enums import ExternalOrderStatus, OrderStatus
 
 # Official external challenge lifecycle mapping:
 # PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED (plus CANCELLED).
-# Internal DB enum values are preserved for backwards compatibility with Parts 1-7.
+# Internal DB enum values are preserved for backwards compatibility.
 INTERNAL_TO_EXTERNAL_STATUS: dict[OrderStatus, ExternalOrderStatus] = {
     OrderStatus.PENDING: ExternalOrderStatus.PLACED,
     OrderStatus.CONFIRMED: ExternalOrderStatus.ACCEPTED,

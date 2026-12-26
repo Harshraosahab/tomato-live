@@ -5,7 +5,7 @@ export function EmptyState({
   icon: Icon,
   title,
   description,
-  plannedLabel = 'Planned for upcoming part',
+  plannedLabel = 'Unavailable',
   action = null,
 }) {
   return (

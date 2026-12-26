@@ -1,7 +1,7 @@
-"""Part 11 smart order batching: eligibility, greedy route ordering, concurrency-safe creation & lifecycle.
+"""Smart order batching: eligibility, greedy route ordering, concurrency-safe creation & lifecycle.
 
 Concurrency invariants:
-- Reuses Part 8 canonical PostgreSQL lock order: Order (sorted by id) -> DispatchOffer (sorted by id) -> RiderProfile.
+- Reuses canonical PostgreSQL lock order: Order (sorted by id) -> DispatchOffer (sorted by id) -> RiderProfile.
 - Zero Redis/network I/O executes while database row locks are held.
 - Partial unique index `uq_dispatch_batch_orders_one_active_per_order` guarantees an order
   never belongs to multiple active batches even across competing workers.
@@ -320,7 +320,7 @@ def try_create_and_assign_batch(
             now=now_dt,
         )
         if route is not None:
-            # Part 14: Reject batches whose projected approximate route duration would breach SLA.
+            # Reject batches whose projected approximate route duration would breach SLA.
             if settings.sla_priority_enabled:
                 from app.services.sla_service import check_batch_sla_compatibility
 
@@ -779,7 +779,7 @@ def _build_customer_summary(
 
 
 def build_batch_tracking_info(db: Session, *, order_id: uuid.UUID) -> dict[str, Any] | None:
-    """Return privacy-safe batch info for Part 9 tracking snapshots (no other customer PII)."""
+    """Return privacy-safe batch info for tracking snapshots (no other customer PII)."""
     member = db.scalar(
         select(DispatchBatchOrder)
         .where(DispatchBatchOrder.order_id == order_id)

@@ -1,4 +1,4 @@
-"""Part 12 surge-aware dispatch API endpoints (priority only; never alters pricing)."""
+"""Surge-aware dispatch API endpoints (priority only; never alters pricing)."""
 
 from typing import Annotated
 

@@ -33,19 +33,19 @@ const SECTIONS = {
   },
   menu: {
     title: 'Menu Management',
-    subtitle: 'Create and maintain dishes, pricing, and item availability.',
+    subtitle: 'Dishes, pricing, and item availability.',
     icon: Utensils,
-    emptyTitle: 'Menu administration not implemented in Part 4',
+    emptyTitle: 'Menu editing unavailable',
     emptyDescription:
-      'Menu CRUD management is reserved for a later part. Menu items are currently read directly from PostgreSQL.',
+      'Menu items are currently read directly from PostgreSQL. Self-service menu editing endpoints are not exposed in this workspace.',
   },
   settings: {
     title: 'Store Settings',
     subtitle: 'Operating hours, pickup coordinates, and preparation lead times.',
     icon: Settings,
-    emptyTitle: 'Store settings not implemented in Part 4',
+    emptyTitle: 'Store settings unavailable',
     emptyDescription:
-      'Restaurant configuration endpoints will be introduced in an upcoming part.',
+      'Restaurant configuration editing endpoints are not exposed in this workspace.',
   },
 };
 
@@ -62,7 +62,7 @@ export function RestaurantDashboard({ section = 'overview' }) {
     >
       {showOrders ? (
         <>
-          <Alert tone="info" title="Order management live (Part 4)">
+          <Alert tone="info" title="Kitchen order management">
             Only orders belonging to your restaurant are displayed. Status transitions
             are validated by the backend state machine and logged to OrderStatusHistory.
           </Alert>

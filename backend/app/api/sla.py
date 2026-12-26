@@ -1,4 +1,4 @@
-"""Part 14 admin-only SLA-aware priority dispatch monitoring APIs."""
+"""Admin-only SLA-aware priority dispatch monitoring APIs."""
 
 import uuid
 from typing import Annotated

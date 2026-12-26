@@ -560,7 +560,7 @@ def transition_order_status(
         )
         db.add(history_entry)
 
-        # Part 11: Keep any active DispatchBatch / DispatchBatchOrder synchronized atomically.
+        # Keep any active DispatchBatch / DispatchBatchOrder synchronized atomically.
         if target_status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERED, OrderStatus.CANCELLED):
             from app.services.batch_service import sync_batch_on_order_status_change
 
@@ -581,7 +581,7 @@ def transition_order_status(
             )
             outbox_event_id = outbox_row.event_id
 
-        # Part 9: Atomically persist critical tracking lifecycle events in the SAME
+        # Atomically persist critical tracking lifecycle events in the SAME
         # PostgreSQL transaction so a crash after commit cannot lose them.
         tracking_payload: dict[str, object] = {
             "order_id": str(order.id),
@@ -649,7 +649,7 @@ def transition_order_status(
 
     response = _serialize_order(refreshed, include_history=True)
 
-    # Part 9: Immediate low-latency publish for ALREADY-COMMITTED tracking outbox rows
+    # Immediate low-latency publish for ALREADY-COMMITTED tracking outbox rows
     # (strictly outside DB locks). If Redis is unavailable or process crashes here,
     # dispatch_worker.py retries these PENDING rows with bounded backoff.
     if redis is not None and settings is not None:

@@ -44,3 +44,13 @@ logs/
 *.swo
 .DS_Store
 Thumbs.db
+
+# External tooling artifacts
+.github/modernize/
+
+# Local databases and key material
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key

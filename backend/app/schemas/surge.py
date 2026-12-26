@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Part 12 surge-aware dispatch monitoring."""
+"""Pydantic v2 schemas for surge-aware dispatch monitoring."""
 
 from datetime import datetime
 

@@ -1,4 +1,4 @@
-"""FastAPI middleware enforcing centralized Redis-backed API rate limits (Part 13)."""
+"""FastAPI middleware enforcing centralized Redis-backed API rate limits."""
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
@@ -31,7 +31,7 @@ def _resolve_redis(request: Request):
 def _should_enforce(settings: Settings) -> bool:
     if not settings.rate_limit_enabled:
         return False
-    # Preserve existing Part 1–12 tests running under ENVIRONMENT=test unless explicitly enabled.
+    # Skip rate limiting during automated tests running under ENVIRONMENT=test unless explicitly enabled.
     if (
         settings.environment.lower() == "test"
         and "rate_limit_enabled" not in settings.model_fields_set

@@ -159,7 +159,7 @@ def get_rider_offers(
         "Allows the targeted rider to accept an unexpired pending offer. "
         "Updates offer, order (`assigned`), rider (`busy`, active count +1), and "
         "`OrderStatusHistory` inside one database transaction with conditional state checks. "
-        "Full multi-worker race-condition locking is reserved for Part 8."
+        "Multi-worker race-condition locking is enforced inside PostgreSQL offer acceptance transactions."
     ),
     responses={
         status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},

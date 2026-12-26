@@ -29,7 +29,7 @@ export function Button({
       {...props}
     >
       {loading && <span className={styles.spinner} aria-hidden="true" />}
-      <span>{children}</span>
+      <span className={styles.content}>{children}</span>
     </button>
   );
 }

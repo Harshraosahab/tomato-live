@@ -36,7 +36,7 @@ from app.models import (
 )
 from app.services.payment_service import sign_webhook_payload
 
-TEST_WEBHOOK_SECRET = "whsec_aiopen_r2_test"
+TEST_WEBHOOK_SECRET = "test-webhook-secret-for-unit-tests-only"
 
 
 @pytest.fixture

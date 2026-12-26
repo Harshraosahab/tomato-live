@@ -41,19 +41,19 @@ const SECTIONS = {
   },
   route: {
     title: 'Active Route',
-    subtitle: 'Turn-by-turn delivery view built with Leaflet and OpenStreetMap.',
+    subtitle: 'Assigned delivery route and stop sequence.',
     icon: Map,
-    emptyTitle: 'Live route tracking not active yet',
+    emptyTitle: 'No standalone rider route map',
     emptyDescription:
-      'WebSocket/SSE broadcasting and ETA calculation will be implemented in upcoming parts.',
+      'View assigned stop sequences under Active Batches and live customer-facing maps under Order Tracking.',
   },
   history: {
     title: 'Completed Deliveries',
     subtitle: 'Archive of completed drop-offs and handoff timestamps.',
     icon: CheckCircle2,
-    emptyTitle: 'No completed deliveries',
+    emptyTitle: 'Delivery history unavailable',
     emptyDescription:
-      'Historical delivery logs will populate once order fulfillment workflows are built.',
+      'A standalone completed-deliveries archive is not exposed in this workspace.',
   },
 };
 
@@ -72,9 +72,9 @@ export function RiderDashboard({ section = 'overview' }) {
     >
       {showLocation && (
         <>
-          <Alert tone="info" title="Live GPS & background dispatch active (Parts 6–7)">
-            Location updates persist to Redis GEO (`riders:geo`) and PostgreSQL
-            (`rider_locations`). Ready orders are queued via Redis Streams (`dispatch:jobs`)
+          <Alert tone="info" title="Live GPS & background dispatch">
+            Location updates persist to Redis GEO (<code>riders:geo</code>) and PostgreSQL
+            (<code>rider_locations</code>). Ready orders are queued via Redis Streams (<code>dispatch:jobs</code>)
             to the standalone dispatch worker.
           </Alert>
           <RiderLocationView />

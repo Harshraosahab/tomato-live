@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Part 9 real-time order tracking and ETA snapshots."""
+"""Pydantic v2 schemas for real-time order tracking and ETA snapshots."""
 
 import uuid
 from datetime import datetime

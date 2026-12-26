@@ -1,4 +1,4 @@
-"""Centralized atomic Redis rate-limiting service (Part 13).
+"""Centralized atomic Redis rate-limiting service.
 
 Atomicity & Privacy:
 - Uses a single Redis Lua script executing `INCR`, conditional `EXPIRE`, and `TTL`

@@ -102,6 +102,7 @@ export function RiderBatchesView() {
       ) : batches.length === 0 ? (
         <EmptyState
           icon={Layers}
+          plannedLabel="Batches"
           title="No delivery batches assigned"
           description="When smart order batching is enabled and compatible orders are assigned together, they will appear here with ordered pickup and delivery stops."
         />

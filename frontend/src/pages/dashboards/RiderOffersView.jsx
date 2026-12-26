@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bike, Check, Clock, MapPin, RefreshCw, X } from 'lucide-react';
+import { Bike, Check, Clock, MapPin, PackageCheck, RefreshCw, Truck, X } from 'lucide-react';
 import {
   acceptRiderOffer,
   fetchMyRiderStatus,
   fetchRiderOffers,
   rejectRiderOffer,
 } from '../../services/riderService';
+import { updateOrderStatus } from '../../services/orderService';
 import {
   formatCurrency,
   formatDateTime,
@@ -96,6 +97,7 @@ export function RiderOffersView() {
         title: 'Offer accepted',
         text: res.message || 'Order assigned to you.',
       });
+      window.dispatchEvent(new Event('tomato:rider-status-changed'));
       await loadOffers({ silent: true });
     } catch (err) {
       setActionFeedback({
@@ -127,6 +129,32 @@ export function RiderOffersView() {
         tone: 'danger',
         title: 'Could not reject offer',
         text: err.message || 'Unable to reject this offer.',
+      });
+      await loadOffers({ silent: true });
+    } finally {
+      setActionKey(null);
+    }
+  };
+
+  const handleOrderTransition = async (offer, targetStatus, successTitle, successText) => {
+    if (actionKey) return;
+    setActionKey(`${offer.offer_id}:${targetStatus}`);
+    setActionFeedback(null);
+    setError('');
+    try {
+      await updateOrderStatus(offer.order_id, targetStatus);
+      setActionFeedback({
+        tone: 'success',
+        title: successTitle,
+        text: successText,
+      });
+      window.dispatchEvent(new Event('tomato:rider-status-changed'));
+      await loadOffers({ silent: true });
+    } catch (err) {
+      setActionFeedback({
+        tone: 'danger',
+        title: 'Could not update order status',
+        text: err.message || 'Unable to transition order status.',
       });
       await loadOffers({ silent: true });
     } finally {
@@ -171,6 +199,7 @@ export function RiderOffersView() {
       ) : offers.length === 0 ? (
         <EmptyState
           icon={Bike}
+          plannedLabel="Offers"
           title="No delivery offers right now"
           description="Ensure your availability is set to available and live GPS sharing is active so the background dispatch worker can select you for nearby ready orders."
         />
@@ -185,6 +214,13 @@ export function RiderOffersView() {
             const canAct = offer.offer_status === 'pending' && !visuallyExpired;
             const isAccepting = actionKey === `${offer.offer_id}:accept`;
             const isRejecting = actionKey === `${offer.offer_id}:reject`;
+            const isPickingUp = actionKey === `${offer.offer_id}:picked_up`;
+            const isDelivering = actionKey === `${offer.offer_id}:delivered`;
+            const canPickUp =
+              effectiveStatus === 'accepted' && offer.order_status === 'assigned';
+            const canDeliver =
+              effectiveStatus === 'accepted' &&
+              (offer.order_status === 'picked_up' || offer.order_status === 'in_transit');
 
             return (
               <Card key={offer.offer_id} padding="md" className={styles.orderCard}>
@@ -257,13 +293,57 @@ export function RiderOffersView() {
                     </Button>
                   </div>
                 ) : (
-                  <p className={styles.noteText}>
-                    {effectiveStatus === 'accepted' && offer.accepted_at
-                      ? `Accepted at ${formatDateTime(offer.accepted_at)} (Order: ${formatOrderStatus(offer.order_status)}).`
-                      : effectiveStatus === 'rejected'
-                      ? 'You rejected this offer. The order was returned to the dispatch queue.'
-                      : 'This offer has expired and can no longer be accepted.'}
-                  </p>
+                  <>
+                    <p className={styles.noteText}>
+                      {effectiveStatus === 'accepted' && offer.accepted_at
+                        ? `Accepted at ${formatDateTime(offer.accepted_at)} (Order: ${formatOrderStatus(offer.order_status)}).`
+                        : effectiveStatus === 'rejected'
+                        ? 'You rejected this offer. The order was returned to the dispatch queue.'
+                        : 'This offer has expired and can no longer be accepted.'}
+                    </p>
+                    {(canPickUp || canDeliver) && (
+                      <div className={styles.actionRow}>
+                        {canPickUp && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={isPickingUp}
+                            disabled={actionKey !== null}
+                            onClick={() =>
+                              handleOrderTransition(
+                                offer,
+                                'picked_up',
+                                'Order picked up',
+                                'Order marked as Picked Up. Customers now see your live ETA to delivery.'
+                              )
+                            }
+                          >
+                            <Truck size={14} aria-hidden="true" />
+                            Mark Picked Up
+                          </Button>
+                        )}
+                        {canDeliver && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={isDelivering}
+                            disabled={actionKey !== null}
+                            onClick={() =>
+                              handleOrderTransition(
+                                offer,
+                                'delivered',
+                                'Order delivered',
+                                'Order marked as Delivered. Your active capacity has been released.'
+                              )
+                            }
+                          >
+                            <PackageCheck size={14} aria-hidden="true" />
+                            Mark Delivered
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </Card>
             );
