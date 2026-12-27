@@ -381,8 +381,11 @@ class Settings(BaseSettings):
         """Ensure PostgreSQL URLs use the installed psycopg v3 SQLAlchemy driver."""
         if isinstance(value, str):
             url = value.strip()
+            if len(url) >= 2 and url[0] == url[-1] and url[0] in {'"', "'"}:
+                url = url[1:-1].strip()
+            lowered = url.lower()
             for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
-                if url.startswith(prefix):
+                if lowered.startswith(prefix):
                     return "postgresql+psycopg://" + url[len(prefix) :]
             return url
         return value

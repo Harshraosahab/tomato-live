@@ -99,3 +99,93 @@ def test_alembic_upgrade_and_downgrade_cycle_on_temp_sqlite(tmp_path: Path, monk
         engine.dispose()
     finally:
         get_settings.cache_clear()
+
+
+def test_alembic_offline_accepts_render_postgres_url_with_special_chars(monkeypatch) -> None:
+    """Verify Alembic reads, normalizes, and uses special-char Render URLs without logging secrets."""
+    import io
+    from contextlib import redirect_stdout
+
+    from app.config.settings import get_settings
+
+    raw_url = "postgres://render_user:p%40ss%23%(var)s%%25@db.example.internal:5432/tomato?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL", raw_url)
+    get_settings.cache_clear()
+    try:
+        cfg = _alembic_config()
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            command.upgrade(cfg, "head", sql=True)
+        ddl = buffer.getvalue()
+        assert "CREATE TABLE users" in ddl
+        assert "p%40ss" not in ddl
+        assert "render_user" not in ddl
+    finally:
+        get_settings.cache_clear()
+
+
+def test_alembic_offline_accepts_quoted_uppercase_postgresql_url(monkeypatch) -> None:
+    """Verify Alembic strips surrounding quotes and normalizes uppercase PostgreSQL schemes."""
+    import io
+    from contextlib import redirect_stdout
+
+    from app.config.settings import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", '"POSTGRESQL://render_user:secret@db.example.internal:5432/tomato"')
+    get_settings.cache_clear()
+    try:
+        cfg = _alembic_config()
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            command.upgrade(cfg, "head", sql=True)
+        ddl = buffer.getvalue()
+        assert "CREATE TABLE users" in ddl
+        assert "secret" not in ddl
+    finally:
+        get_settings.cache_clear()
+
+
+def test_alembic_online_uses_direct_create_engine_with_normalized_url(monkeypatch) -> None:
+    """Verify online migrations bypass ConfigParser and pass the normalized psycopg URL directly."""
+    from unittest.mock import MagicMock, patch
+
+    from sqlalchemy import pool
+
+    from app.config.settings import get_settings
+
+    raw_url = "postgresql://render_user:p%40ss%25%23word@db.example.internal:5432/tomato?sslmode=require"
+    expected_url = "postgresql+psycopg://render_user:p%40ss%25%23word@db.example.internal:5432/tomato?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL", raw_url)
+    get_settings.cache_clear()
+
+    mock_engine = MagicMock()
+    mock_conn = MagicMock()
+    mock_engine.connect.return_value.__enter__.return_value = mock_conn
+
+    try:
+        cfg = _alembic_config()
+        with patch("sqlalchemy.create_engine", return_value=mock_engine) as mock_create_engine:
+            with patch("alembic.context.configure"), patch("alembic.context.begin_transaction"), patch(
+                "alembic.context.run_migrations"
+            ):
+                command.upgrade(cfg, "head")
+
+        mock_create_engine.assert_called_once_with(expected_url, poolclass=pool.NullPool)
+    finally:
+        get_settings.cache_clear()
+
+
+def test_alembic_raises_clear_error_when_database_url_empty(monkeypatch) -> None:
+    """Verify empty DATABASE_URL fails loudly without leaking credentials or opaque parse errors."""
+    import pytest
+
+    from app.config.settings import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", "   ")
+    get_settings.cache_clear()
+    try:
+        cfg = _alembic_config()
+        with pytest.raises(RuntimeError, match="DATABASE_URL is not configured or is empty"):
+            command.upgrade(cfg, "head", sql=True)
+    finally:
+        get_settings.cache_clear()

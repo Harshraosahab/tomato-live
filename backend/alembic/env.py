@@ -3,16 +3,12 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
 
 from app.config.settings import get_settings
 from app.models import Base  # Ensures future models register on Base.metadata
 
 config = context.config
-settings = get_settings()
-
-# Escape percent signs for ConfigParser interpolation safety.
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -20,11 +16,18 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def _get_database_url() -> str:
+    """Return the normalized database URL from app settings without logging credentials."""
+    database_url = get_settings().database_url
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is not configured or is empty.")
+    return database_url
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode without a live database connection."""
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=_get_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -37,11 +40,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode using a SQLAlchemy engine."""
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_engine(_get_database_url(), poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
         context.configure(
