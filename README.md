@@ -168,7 +168,8 @@ tomato/
 │   │   ├── websocket/              # Authenticated SSE streaming handler
 │   │   └── workers/                # Standalone dispatch worker & presence sweeper
 │   ├── scripts/
-│   │   └── dispatch_simulator.py   # Live PG + Redis dispatch load simulator
+│   │   ├── dispatch_simulator.py   # Live PG + Redis dispatch load simulator
+│   │   └── seed_demo.py            # Idempotent evaluator demo data seeder
 │   ├── tests/                      # Pytest unit, integration, E2E & concurrency suites
 │   ├── .env.example
 │   ├── alembic.ini
@@ -379,12 +380,56 @@ For targeted test suites, simulator options, and the manual browser checklist, s
 
 ---
 
-## Demo Accounts
+## Demo Accounts & Seed Data
 
-No hardcoded demo accounts or default admin passwords are seeded into the repository. To test interactively:
+Tomato Live includes an idempotent, manually invoked demo seed script ([backend/scripts/seed_demo.py](backend/scripts/seed_demo.py)) that populates all four role dashboards with realistic sample data without overwriting existing user passwords or running automatically on startup.
 
-- Register `customer`, `restaurant`, or `rider` accounts through `/register` or `POST /api/auth/register`.
-- For automated evaluation only, enable `EVAL_ACTORS_ENABLED=true` temporarily and call `POST /api/eval/actors` (never creates admin users).
+**No passwords are hardcoded or published in this repository.** Demo passwords are supplied strictly via environment variables when seeding (minimum `8` characters locally, minimum `12` characters in `ENVIRONMENT=production`) and are never printed or logged.
+
+### Evaluator Demo Accounts
+
+| Role | Email | Password Env Var | Dashboard Route | Seeded Data & Access Scope |
+| --- | --- | --- | --- | --- |
+| **Customer** | `customer.demo@tomatolive.dev` | `DEMO_CUSTOMER_PASSWORD` | `/dashboard/customer` | 3 open restaurants, 12 menu items, 9 orders across lifecycle states, live tracking on active orders, and 1 grounded support conversation |
+| **Restaurant** | `restaurant.demo@tomatolive.dev` | `DEMO_RESTAURANT_PASSWORD` | `/dashboard/restaurant` | Owns **Saffron Spice Kitchen** with incoming orders in `pending` (paid), `confirmed`, `preparing`, `ready_for_pickup`, `assigned`, `in_transit`, and `delivered` |
+| **Rider** | `rider.demo@tomatolive.dev` | `DEMO_RIDER_PASSWORD` | `/dashboard/rider` | Available motorcycle rider (capacity `3`, active count `2`, 1 slot free) with `assigned` and `in_transit` deliveries plus completed history |
+| **Admin (Read-Only)** | `admin.demo@tomatolive.dev` | `DEMO_ADMIN_PASSWORD` | `/dashboard/admin` | **Read-only** metrics access (`GET /api/admin/overview`, surge, SLA). All mutating requests return `HTTP 403`, and order/tracking/support reads are scoped exclusively to demo records (zero access to real customer data). |
+
+> **Security:** Existing user passwords, roles, and statuses are **never** overwritten on re-seed. Never commit demo passwords or share a reusable production admin password publicly. For external evaluations, share non-privileged demo credentials privately or rotate them immediately after the review.
+
+### Seeding & Resetting Demo Data
+
+**Local PowerShell** (from `D:\downloads\tomato\backend`):
+
+```powershell
+$env:DEMO_CUSTOMER_PASSWORD = "<strong-local-customer-password>"
+$env:DEMO_RESTAURANT_PASSWORD = "<strong-local-restaurant-password>"
+$env:DEMO_RIDER_PASSWORD = "<strong-local-rider-password>"
+$env:DEMO_ADMIN_PASSWORD = "<strong-local-admin-password>"
+
+# Idempotent seed (safe to run repeatedly — never creates duplicates)
+.\venv\Scripts\python.exe -m scripts.seed_demo
+
+# Reset only demo-prefixed orders/conversations and re-seed (never touches non-demo data)
+.\venv\Scripts\python.exe -m scripts.seed_demo --reset
+```
+
+**Production / Render Shell** (requires explicit env vars with `>= 12` chars and explicit confirmation flags):
+
+```bash
+# Additive idempotent seeding only (never deletes data)
+python -m scripts.seed_demo --confirm-production
+
+# Reset ONLY demo-prefixed orders/conversations (requires separate explicit flag)
+python -m scripts.seed_demo --reset --confirm-production --confirm-production-reset
+```
+
+### Runtime Dependencies, Deployment & Limitations
+
+- **Dispatch Worker Required for Live Dispatch:** Marking an order `ready_for_pickup` writes a real `order_ready` event to `dispatch_outbox_events`. Assigning it to a rider requires **Redis** and the standalone worker process (`python -m app.workers.dispatch_worker`). Do **not** assume live dispatch is operational if Redis or the dispatch worker is not running—`READY` orders will remain honestly in `ready_for_pickup` with a `pending` outbox event.
+- **Sandbox Payment Simulation:** `POST /api/payments/{payment_id}/sandbox-simulate` is disabled when `ENVIRONMENT=production` (`HTTP 403`). Production payment verification uses HMAC-signed `POST /api/payments/webhook` requests.
+- **Evaluator Hook (`POST /api/eval/actors`):** Remains strictly disabled by default (`EVAL_ACTORS_ENABLED=false`, returns `HTTP 404`) and never creates admin accounts.
+- **Deployment Checklist:** See [DEPLOYMENT.md](DEPLOYMENT.md) for Render Web API (`uvicorn app.main:app`), Render Background Worker (`python -m app.workers.dispatch_worker`), `alembic upgrade head`, Redis, `CORS_ORIGINS`, and Vercel (`VITE_API_BASE_URL`) configuration.
 
 ---
 

@@ -20,7 +20,9 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.auth_dependencies import is_read_only_demo_admin
 from app.config.settings import Settings
+from app.core.constants import DEMO_ORDER_KEY_PREFIX
 from app.core.exceptions import AppException, ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.models.enums import OrderStatus, UserRole
@@ -114,6 +116,8 @@ def authorize_order_tracking(
         raise NotFoundError("Order not found.")
 
     if actor.role == UserRole.ADMIN:
+        if is_read_only_demo_admin(actor) and not order.idempotency_key.startswith(DEMO_ORDER_KEY_PREFIX):
+            raise NotFoundError("Order not found.")
         return order
     if actor.role == UserRole.CUSTOMER:
         if order.customer_user_id != actor.id:

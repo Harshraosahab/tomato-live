@@ -13,7 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.config.settings import Settings
-from app.core.constants import DEFAULT_DELIVERY_FEE
+from app.core.constants import DEFAULT_DELIVERY_FEE, DEMO_ORDER_KEY_PREFIX
+from app.api.auth_dependencies import is_read_only_demo_admin
 from app.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -341,7 +342,9 @@ def list_orders_for_user(
             Restaurant.owner_user_id == user.id
         )
         conditions.append(Order.restaurant_id.in_(owned_restaurant_ids))
-    # ADMIN may view all orders.
+    elif is_read_only_demo_admin(user):
+        conditions.append(Order.idempotency_key.like(f"{DEMO_ORDER_KEY_PREFIX}%"))
+    # Non-demo ADMIN may view all orders.
 
     total = db.scalar(select(func.count(Order.id)).where(*conditions)) or 0
     rows = db.scalars(
@@ -387,6 +390,8 @@ def get_order_detail_for_user(
     if user.role == UserRole.CUSTOMER and order.customer_user_id != user.id:
         raise NotFoundError("Order not found.")
     if user.role == UserRole.RESTAURANT and order.restaurant.owner_user_id != user.id:
+        raise NotFoundError("Order not found.")
+    if is_read_only_demo_admin(user) and not order.idempotency_key.startswith(DEMO_ORDER_KEY_PREFIX):
         raise NotFoundError("Order not found.")
 
     return _serialize_order(order, include_history=True)

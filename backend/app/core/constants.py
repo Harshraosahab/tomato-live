@@ -7,6 +7,12 @@ SERVICE_DESCRIPTION = "Order Dispatch and Live Tracking Backend"
 PART_STATUS = "operational"
 DEFAULT_DELIVERY_FEE = Decimal("40.00")
 
+# Dedicated demo account identifiers used for read-only scoping (never secrets).
+DEMO_EMAIL_DOMAIN = "tomatolive.dev"
+DEMO_CUSTOMER_EMAIL = f"customer.demo@{DEMO_EMAIL_DOMAIN}"
+READ_ONLY_DEMO_ADMIN_EMAIL = f"admin.demo@{DEMO_EMAIL_DOMAIN}"
+DEMO_ORDER_KEY_PREFIX = "demo-order-"
+
 HTTP_STATUS_ERROR_CODES = {
     400: "BAD_REQUEST",
     401: "UNAUTHORIZED",

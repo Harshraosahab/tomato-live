@@ -16,6 +16,8 @@ from app.models.order import Order
 from app.models.restaurant import Restaurant
 from app.models.rider import RiderProfile
 from app.models.support import SupportConversation, SupportMessage
+from app.api.auth_dependencies import is_read_only_demo_admin
+from app.core.constants import DEMO_CUSTOMER_EMAIL
 from app.models.user import User
 from app.schemas.support import (
     DelayClassificationResult,
@@ -287,7 +289,10 @@ def list_conversations_for_user(
         .order_by(SupportConversation.updated_at.desc())
         .limit(limit)
     )
-    if actor.role != UserRole.ADMIN:
+    if is_read_only_demo_admin(actor):
+        demo_customer_ids = select(User.id).where(User.email == DEMO_CUSTOMER_EMAIL)
+        stmt = stmt.where(SupportConversation.customer_user_id.in_(demo_customer_ids))
+    elif actor.role != UserRole.ADMIN:
         stmt = stmt.where(SupportConversation.customer_user_id == actor.id)
     convs = db.scalars(stmt).all()
     if not convs:
@@ -324,7 +329,11 @@ def get_conversation_detail_for_user(
     )
     if conv is None:
         raise NotFoundError("Support conversation not found.")
-    if actor.role != UserRole.ADMIN and conv.customer_user_id != actor.id:
+    if is_read_only_demo_admin(actor):
+        owner = db.get(User, conv.customer_user_id)
+        if owner is None or owner.email.strip().lower() != DEMO_CUSTOMER_EMAIL:
+            raise NotFoundError("Support conversation not found.")
+    elif actor.role != UserRole.ADMIN and conv.customer_user_id != actor.id:
         raise NotFoundError("Support conversation not found.")
 
     messages = _load_recent_history(db, conversation_id=conv.id, max_messages=max_messages)

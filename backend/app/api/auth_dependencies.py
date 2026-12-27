@@ -4,11 +4,12 @@ import uuid
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.config.settings import Settings, get_settings
+from app.core.constants import READ_ONLY_DEMO_ADMIN_EMAIL
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import decode_access_token
 from app.database.session import get_db
@@ -23,7 +24,19 @@ bearer_scheme = HTTPBearer(
 )
 
 
+_SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def is_read_only_demo_admin(user: User) -> bool:
+    """Return True when the authenticated user is the dedicated read-only demo admin."""
+    return (
+        user.role == UserRole.ADMIN
+        and user.email.strip().lower() == READ_ONLY_DEMO_ADMIN_EMAIL
+    )
+
+
 def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -44,6 +57,9 @@ def get_current_user(
 
     if user.account_status != AccountStatus.ACTIVE:
         raise UnauthorizedError("This account is inactive or suspended.")
+
+    if is_read_only_demo_admin(user) and request.method.upper() not in _SAFE_HTTP_METHODS:
+        raise ForbiddenError("Demo admin account is read-only and cannot perform this action.")
 
     return user
 
