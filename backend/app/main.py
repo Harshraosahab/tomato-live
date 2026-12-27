@@ -23,6 +23,21 @@ from app.schemas.common import AppInfoResponse, LivenessResponse, ReadinessRespo
 from app.services.health_service import get_app_info, get_liveness, get_readiness
 from app.workers.rider_presence_sweeper import presence_sweeper_loop
 
+CORS_ALLOWED_METHODS = ["GET", "POST", "PATCH", "OPTIONS"]
+CORS_ALLOWED_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "Accept",
+    "X-Request-ID",
+    "Idempotency-Key",
+    "Last-Event-ID",
+]
+CORS_EXPOSED_HEADERS = [
+    "X-Request-ID",
+    "X-Idempotent-Replay",
+    "Retry-After",
+]
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the Tomato Live FastAPI application."""
@@ -78,12 +93,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is not None:
         application.dependency_overrides[get_settings] = lambda: cfg
 
+    if "*" in cfg.cors_origins:
+        raise ValueError(
+            "CORS_ORIGINS must use explicit origins; wildcard '*' is not allowed when allow_credentials=True."
+        )
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=CORS_ALLOWED_METHODS,
+        allow_headers=CORS_ALLOWED_HEADERS,
+        expose_headers=CORS_EXPOSED_HEADERS,
     )
     # Added before RequestLoggingMiddleware so logs and X-Request-ID wrap 429/503 responses.
     application.add_middleware(RateLimitMiddleware)

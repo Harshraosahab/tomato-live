@@ -371,7 +371,10 @@ class Settings(BaseSettings):
 
     # CORS
     cors_origins: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["http://localhost:5173"],
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "https://tomato-live-5mq9yjn6k-harsh-project1.vercel.app",
+        ],
         alias="CORS_ORIGINS",
     )
 
@@ -393,10 +396,14 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
-        """Accept either a comma-separated string or a list of origins."""
-        if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
-        return [str(origin).strip() for origin in value if str(origin).strip()]
+        """Accept either a comma-separated string or list, stripping trailing slashes."""
+        raw_items = value.split(",") if isinstance(value, str) else list(value)
+        normalized: list[str] = []
+        for item in raw_items:
+            origin = str(item).strip().rstrip("/")
+            if origin and origin not in normalized:
+                normalized.append(origin)
+        return normalized
 
     @property
     def is_production(self) -> bool:

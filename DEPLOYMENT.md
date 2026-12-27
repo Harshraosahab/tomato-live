@@ -37,7 +37,7 @@ Configure via your platform's secret manager (never commit `.env` files):
 - **Database:** `DATABASE_URL` (`postgresql+psycopg://...`), `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_RECYCLE`, `DB_CONNECT_TIMEOUT`
 - **Redis:** `REDIS_URL`, `REDIS_SOCKET_TIMEOUT`
 - **Auth:** `JWT_SECRET_KEY` (generate a random secret of at least 32 characters), `JWT_ALGORITHM=HS256`, `ACCESS_TOKEN_EXPIRE_MINUTES=30`
-- **CORS:** `CORS_ORIGINS` (exact allowed HTTPS frontend origins, comma-separated; do not use `*`)
+- **CORS:** `CORS_ORIGINS` (comma-separated explicit origins without trailing slashes; never use `*` with `allow_credentials=True`). For Render production with Vercel: `CORS_ORIGINS=https://tomato-live-5mq9yjn6k-harsh-project1.vercel.app` (or `http://localhost:5173,https://tomato-live-5mq9yjn6k-harsh-project1.vercel.app` when also allowing local frontend development against the API). Allowed methods are restricted to `GET`, `POST`, `PATCH`, `OPTIONS`; allowed headers are `Authorization`, `Content-Type`, `Accept`, `X-Request-ID`, `Idempotency-Key`, `Last-Event-ID`.
 - **Payments:** `PAYMENT_WEBHOOK_SECRET`, `WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS=300`
 - **Rider Presence:** `RIDER_STALE_AFTER_SECONDS=60`, `RIDER_PRESENCE_SWEEP_INTERVAL_SECONDS=15`, `RIDER_PRESENCE_SWEEPER_ENABLED=true`
 - **Dispatch Worker & Outbox:** `DISPATCH_STREAM_KEY`, `DISPATCH_CONSUMER_GROUP`, `DISPATCH_CONSUMER_NAME`, `DISPATCH_SEARCH_RADIUS_KM`, `DISPATCH_MAX_CANDIDATES`, `DISPATCH_OFFER_EXPIRY_SECONDS=30`, `DISPATCH_JOB_MAX_RETRIES=3`, `DISPATCH_PENDING_IDLE_MS=5000`, `DISPATCH_WORKER_BLOCK_MS=1000`, `DISPATCH_WORKER_POLL_INTERVAL_SECONDS=1.0`, `DISPATCH_OUTBOX_BATCH_SIZE=20`, `DISPATCH_OUTBOX_BASE_BACKOFF_SECONDS=2.0`, `DISPATCH_OUTBOX_MAX_BACKOFF_SECONDS=60.0`, `DISPATCH_EVENT_DEDUP_TTL_SECONDS=86400`
@@ -117,7 +117,7 @@ Deploy the generated `frontend/dist` directory to any static host configured to 
 | Area | Local Development | Production |
 | --- | --- | --- |
 | `ENVIRONMENT` / `DEBUG` | `development` / `true` | `production` / `false` |
-| `CORS_ORIGINS` | `http://localhost:5173` | Explicit HTTPS origin(s) |
+| `CORS_ORIGINS` | `http://localhost:5173,https://tomato-live-5mq9yjn6k-harsh-project1.vercel.app` | `https://tomato-live-5mq9yjn6k-harsh-project1.vercel.app` (add `http://localhost:5173` only if testing local frontend against Render) |
 | Sandbox payment helper | Enabled (`POST /api/payments/{id}/sandbox-simulate`) | Disabled |
 | `EVAL_ACTORS_ENABLED` | `false` (enable only for local evaluation tests) | `false` |
 | Redis & PostgreSQL | Local services (no Docker required) | Managed TLS instances |
