@@ -375,6 +375,18 @@ class Settings(BaseSettings):
         alias="CORS_ORIGINS",
     )
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        """Ensure PostgreSQL URLs use the installed psycopg v3 SQLAlchemy driver."""
+        if isinstance(value, str):
+            url = value.strip()
+            for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+                if url.startswith(prefix):
+                    return "postgresql+psycopg://" + url[len(prefix) :]
+            return url
+        return value
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:

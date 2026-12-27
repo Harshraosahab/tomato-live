@@ -94,6 +94,39 @@ def test_create_db_engine_postgres_pool_config() -> None:
     engine = create_db_engine(cfg)
     try:
         assert engine.dialect.name == "postgresql"
+        assert engine.dialect.driver == "psycopg"
         assert engine.pool.size() == 7
+    finally:
+        engine.dispose()
+
+
+def test_settings_normalize_postgres_url_to_psycopg() -> None:
+    """Verify managed-host PostgreSQL schemes normalize to the psycopg v3 driver."""
+    assert (
+        Settings(DATABASE_URL="postgres://user:pass@host:5432/db?sslmode=require").database_url
+        == "postgresql+psycopg://user:pass@host:5432/db?sslmode=require"
+    )
+    assert (
+        Settings(DATABASE_URL="postgresql://user:pass@host:5432/db?sslmode=require").database_url
+        == "postgresql+psycopg://user:pass@host:5432/db?sslmode=require"
+    )
+    assert (
+        Settings(DATABASE_URL="postgresql+psycopg2://user:pass@host:5432/db").database_url
+        == "postgresql+psycopg://user:pass@host:5432/db"
+    )
+    assert (
+        Settings(DATABASE_URL="postgresql+psycopg://user:pass@localhost:5432/db").database_url
+        == "postgresql+psycopg://user:pass@localhost:5432/db"
+    )
+    assert Settings(DATABASE_URL="sqlite:///:memory:").database_url == "sqlite:///:memory:"
+
+
+def test_create_db_engine_accepts_render_style_postgresql_url() -> None:
+    """Verify create_db_engine works with a plain postgresql:// URL without psycopg2."""
+    cfg = Settings(DATABASE_URL="postgresql://postgres:password@localhost:5432/tomato_live")
+    engine = create_db_engine(cfg)
+    try:
+        assert engine.dialect.name == "postgresql"
+        assert engine.dialect.driver == "psycopg"
     finally:
         engine.dispose()
